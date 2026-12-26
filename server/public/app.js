@@ -301,7 +301,7 @@ function cvePanel(agentId, c) {
       (n) => `<tr>
         <td><a href="https://www.cve.org/CVERecord?id=${encodeURIComponent(n.cve)}" target="_blank" rel="noopener noreferrer">${esc(n.cve)}</a></td>
         <td>${n.kev ? '<span class="chip chip-crit" title="CISA Known Exploited Vulnerabilities">🔥 exploited</span>' : ""}
-          ${n.score === null ? "" : `CVSS ${Number(n.score).toFixed(1)}`}</td>
+          ${n.score !== null ? `CVSS ${Number(n.score).toFixed(1)}` : n.priority ? `${esc(n.priority)} (Ubuntu)` : ""}</td>
         <td>${esc(n.package)}</td>
         <td class="mono muted">${esc(n.current || "—")}</td><td class="mono">${esc(n.fixed_version)}</td></tr>`,
     )
@@ -312,8 +312,8 @@ function cvePanel(agentId, c) {
     c.critical_count > 0 ? `<span class="status-error">${Number(c.critical_count)} critical</span>` : "",
   ].filter(Boolean);
   return `<div class="panel" style="margin-top:1rem">
-    <h4>🛡 CVEs fixed by pending updates — ${counts.join(", ") || "none critical or known to be exploited"}
-      <span class="muted">(${Number(c.total_count)} in total, checked ${ago(c.checked_at)}${c.unscored_count > 0 ? `, still looking up severity for ${Number(c.unscored_count)}` : ""})</span> ${scan}</h4>
+    <h4>🛡 CVEs fixed by pending updates — ${counts.join(", ") || (c.unscored_count > 0 ? "none critical so far" : "none known to be critical or exploited")}
+      <span class="muted">(${Number(c.total_count)} in total, checked ${ago(c.checked_at)}${c.unscored_count > 0 ? `, still looking up severity for ${Number(c.unscored_count)}` : ""}${c.unrated_count > 0 ? `, ${Number(c.unrated_count)} not rated by anyone yet` : ""})</span> ${scan}</h4>
     ${rows ? `<table><tr><th>CVE</th><th>severity</th><th>package</th><th>installed</th><th>fixed in</th></tr>${rows}</table>${more}` : ""}
   </div>`;
 }

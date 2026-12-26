@@ -1,7 +1,7 @@
 // CVE warnings (D-022): ingest → severity/KEV lookup → alert → resolve.
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cveConditions, cveMaintenanceStmts, runCveTick } from "../src/cve/cve";
+import { cveConditions, cveMaintenanceStmts, parseSeverity, runCveTick } from "../src/cve/cve";
 import { cvssScore } from "../src/cve/cvss";
 
 const BASE = "http://shepherd.test";
@@ -44,6 +44,7 @@ function mockNetwork({ scores = {}, kev = null, osvStatus = 200 } = {}) {
     if (osvStatus !== 200) return new Response("down", { status: osvStatus });
     const v = scores[url.split("/").pop()];
     if (v === undefined) return new Response("{}", { status: 404 });
+    if (v?.startsWith("ubuntu:")) return Response.json({ severity: [{ type: "Ubuntu", score: v.slice(7) }] });
     return Response.json({ severity: v ? [{ type: v.startsWith("CVSS:4") ? "CVSS_V4" : "CVSS_V3", score: v }] : [] });
   });
   return calls;
@@ -131,11 +132,12 @@ describe("CVE warnings", () => {
 
     const calls = mockNetwork({ scores: {} }); // worst case: two requests per CVE
     await runCveTick(env);
-    expect(calls.length).toBeLessThanOrEqual(40);
+    expect(calls.length).toBeLessThanOrEqual(45);
     mockNetwork({ scores: { "CVE-2025-5039": CRIT } });
     await runCveTick(env);
     await runCveTick(env);
-    expect(await cves(creds)).toMatchObject({ unscored_count: 0, critical_count: 1 });
+    // 14 had no record anywhere: reported as unrated, not as safe
+    expect(await cves(creds)).toMatchObject({ unscored_count: 0, critical_count: 1, unrated_count: 39 });
   });
 
   it("does not let one agent's data block the others", async () => {
@@ -156,6 +158,32 @@ describe("CVE warnings", () => {
     const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM cve_info WHERE checked_at IS NULL").first();
     expect(left.n).toBe(0);
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM cve_scans WHERE eval_pending = 1").first()).n).toBe(0);
+  });
+
+  it("falls back to Ubuntu's rating for CVEs without a score", async () => {
+    const creds = await enroll();
+    await checkin(creds, [scan([pkg("a", ["CVE-2025-1001"]), pkg("b", ["CVE-2025-1002"]), pkg("c", ["CVE-2025-1003"]), pkg("d", ["CVE-2025-1004"])])]);
+    mockNetwork({
+      scores: {
+        "CVE-2025-1001": null, "UBUNTU-CVE-2025-1001": CRIT,
+        "UBUNTU-CVE-2025-1002": "ubuntu:critical",
+        "UBUNTU-CVE-2025-1003": "ubuntu:low",
+        "CVE-2025-1004": null,
+      },
+    });
+    await runCveTick(env);
+    const res = await cves(creds);
+    expect(res).toMatchObject({ critical_count: 2, unscored_count: 0, unrated_count: 1 });
+    expect(res.notable.map((n) => [n.package, n.score, n.priority])).toEqual([["a", 9.8, null], ["b", null, "critical"]]);
+    expect((await alerts(creds)).map((a) => a.subject)).toEqual(["a", "b"]);
+  });
+
+  it("reads severity from the tail of big records, but only the top-level one", () => {
+    const enc = (o) => new TextEncoder().encode(JSON.stringify(o)).buffer;
+    const severity = [{ type: "Ubuntu", score: "low" }];
+    expect(parseSeverity(enc({ affected: ["x".repeat(9000)], severity }))).toEqual(severity);
+    expect(parseSeverity(enc({ severity, affected: ["x".repeat(9000)] }))).toEqual(severity);
+    expect(parseSeverity(enc({ affected: [{ severity }] }))).toEqual([]);
   });
 
   it("keeps a rate-limited CVE pending instead of calling it safe", async () => {
@@ -185,6 +213,13 @@ describe("CVE warnings", () => {
     expect(res.kev_count).toBe(1);
     expect(res.notable.length).toBe(500);
     expect((await alerts(creds)).length).toBe(50);
+
+    // Different packages move to the front: old alerts must stay open
+    const reversed = Array.from({ length: 900 }, (_, i) => pkg(`p${899 - i}`, ["CVE-2025-1111"]));
+    await checkin(creds, [scan(reversed)]);
+    await runCveTick(env);
+    const clearing = await env.DB.prepare("SELECT COUNT(*) AS n FROM alerts WHERE agent_id = ? AND clearing_since IS NOT NULL").bind(creds.agent_id).first();
+    expect(clearing.n).toBe(0);
   });
 
   it("resolves about 5 minutes after the package was updated", async () => {
@@ -231,7 +266,7 @@ describe("CVE warnings", () => {
 });
 
 it("shortens long CVE lists in alert messages", () => {
-  const n = (i) => ({ cve: `CVE-2025-000${i}`, package: "linux", current: "1", fixed_version: "2", score: 9.8, kev: false });
+  const n = (i) => ({ cve: `CVE-2025-000${i}`, package: "linux", current: "1", fixed_version: "2", score: 9.8, priority: null, kev: false });
   expect(cveConditions([1, 2, 3, 4, 5].map(n))[0].message).toBe(
     "linux: pending update fixes critical CVE-2025-0001, CVE-2025-0002, CVE-2025-0003 and 2 more",
   );

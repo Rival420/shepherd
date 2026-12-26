@@ -81,10 +81,10 @@ Downsampled twin table `metrics_5m` (avg/min/max) after 48 h. Nightly pruning pe
 `agent_id, package_manager, total_count, security_count, reboot_required, packages (JSON), checked_at` — see [[Update-Management]].
 
 ### `cve_scans` (per agent — one row)
-`agent_id (PK), data (cve.check payload JSON), total_count, kev_count, critical_count, unscored_count, notable (JSON: exploited/critical only), eval_pending, checked_at` — [[CVE-Warnings]], D-022.
+`agent_id (PK), data (cve.check payload JSON), total_count, kev_count, critical_count, unscored_count (lookup pending), unrated_count (nobody rated it), notable (JSON: exploited/critical only), eval_pending, checked_at` — [[CVE-Warnings]], D-022.
 
 ### `cve_info` (fleet-wide CVSS cache)
-`cve (PK), score, checked_at` — `checked_at IS NULL` = lookup pending. Unreferenced rows are dropped nightly; scores refresh monthly, missing ones daily.
+`cve (PK), score, priority (Ubuntu's rating, when unscored), checked_at` — `checked_at IS NULL` = lookup pending. Unreferenced rows are dropped nightly; scores refresh monthly, missing ones daily.
 
 ### `kev`
 `cve (PK)` — ids in the CISA Known Exploited Vulnerabilities catalog. Next refresh time: `settings['kev.next_refresh_at']`.

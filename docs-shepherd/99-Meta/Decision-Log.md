@@ -8,6 +8,11 @@ Append-only. Newest on top. Every entry: context → decision → consequences. 
 
 ---
 
+## 2026-12-26 — D-023: Ubuntu's rating as third severity source
+**Context:** On a real fleet only about one in five CVEs in pending updates had a CVSS score in OSV's generic or Debian record; most were weeks old and unscored by NVD. They silently counted as "not critical".
+**Decision:** Fall back to OSV's Ubuntu record (CVSS or Ubuntu priority), which covered every CVE in a 240-CVE sample. These records are ~600 KB for kernels, so only the tail is parsed. Whatever remains unrated is shown as unrated. An Ubuntu priority is never converted into a made-up CVSS number.
+**Consequences:** Up to three requests per CVE, so 14 instead of 18 lookups per minute.
+
 ## 2026-12-26 — D-022: CVE warnings = pending updates × KEV/CVSS; version 1.0
 **Context:** "Security updates pending" doesn't say whether something urgent is among them. The owner asked for simple warnings, above all for critical and known-exploited CVEs.
 **Decision:** Only report CVEs that a *pending update* fixes, so every warning is actionable. The agent finds the CVEs (OSV.dev diff of installed vs candidate version on apt, distro advisories on dnf), like image checks in D-016. The Worker adds the CISA KEV list and CVSS scores in its minute cron, in small batches that fit the free plan. Alerts are per package, both kinds `critical`. Rejected: a full scanner (Trivy/Grype) on every VPS (heavy, and mostly lists unfixable CVEs); Debian's and Ubuntu's full security feeds and OSV's full records (tens of MB, too large for a Worker); NVD's API (rate limits).
