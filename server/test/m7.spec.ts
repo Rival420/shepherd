@@ -158,6 +158,35 @@ describe("CVE warnings", () => {
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM cve_scans WHERE eval_pending = 1").first()).n).toBe(0);
   });
 
+  it("keeps a rate-limited CVE pending instead of calling it safe", async () => {
+    const creds = await enroll();
+    await checkin(creds, [scan([pkg("nginx", ["CVE-2025-1001", "CVE-2025-1002"])])]);
+    mockNetwork({ scores: { "CVE-2025-1002": LOW } });
+    const ok = globalThis.fetch;
+    vi.stubGlobal("fetch", (u) => (String(u).includes("1001") ? Promise.resolve(new Response("", { status: 429 })) : ok(u)));
+    await runCveTick(env);
+    expect(await cves(creds)).toMatchObject({ unscored_count: 1, critical_count: 0 });
+
+    mockNetwork({ scores: { "CVE-2025-1001": CRIT } });
+    await runCveTick(env);
+    expect(await cves(creds)).toMatchObject({ unscored_count: 0, critical_count: 1 });
+  });
+
+  it("bounds what a hostile scan can produce", async () => {
+    const creds = await enroll();
+    await env.DB.prepare("INSERT INTO kev (cve) VALUES ('CVE-2025-1111')").run();
+    mockNetwork({ scores: {} });
+    const many = (n) => scan(Array.from({ length: n }, (_, i) => pkg(`p${i}`, ["CVE-2025-1111", "CVE-2025-1111"])));
+    await checkin(creds, [many(1001)]);
+    expect((await cves(creds)).checked_at).toBeNull(); // rejected
+    await checkin(creds, [many(900)]);
+    await runCveTick(env);
+    const res = await cves(creds);
+    expect(res.kev_count).toBe(1);
+    expect(res.notable.length).toBe(500);
+    expect((await alerts(creds)).length).toBe(50);
+  });
+
   it("resolves about 5 minutes after the package was updated", async () => {
     const creds = await enroll();
     await env.DB.prepare("INSERT INTO kev (cve) VALUES ('CVE-2025-1111')").run();

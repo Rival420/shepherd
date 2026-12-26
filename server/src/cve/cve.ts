@@ -15,7 +15,9 @@ export const CRITICAL_SCORE = 9;
 const CVE_RE = /^CVE-\d{4}-\d{4,7}$/;
 const MAX_CVES_PER_SCAN = 30_000; // counted per package; a years-old Debian kernel has about 10,000
 const MAX_FIELD_LENGTH = 200;
+const MAX_PACKAGES = 1_000;
 const MAX_NOTABLE = 500;
+const MAX_ALERTS_PER_AGENT = 50; // worst first
 
 // Two OSV requests at most per CVE; the free plan allows 50 per invocation.
 const LOOKUPS_PER_TICK = 18;
@@ -64,20 +66,25 @@ export function cveIngestStmts(db: D1Database, agentId: string, result: JobResul
   const all = new Set<string>();
   const text = (v: unknown) => String(v ?? "").slice(0, MAX_FIELD_LENGTH);
   let entries = 0;
-  const packages: CveCheckResult["packages"] = [];
+  const packages = new Map<string, { current: string; fixed_version: string; cves: Set<string> }>();
   for (const p of payload.packages) {
     if (typeof p?.name !== "string" || !Array.isArray(p.cves)) continue;
     const cves = p.cves.filter((c) => typeof c === "string" && CVE_RE.test(c));
-    for (const c of cves) all.add(c);
+    if (cves.length === 0) continue;
+    const name = text(p.name);
+    let entry = packages.get(name);
+    if (!entry) packages.set(name, (entry = { current: text(p.current), fixed_version: text(p.fixed_version), cves: new Set() }));
+    for (const c of cves) {
+      all.add(c);
+      entry.cves.add(c);
+    }
     entries += cves.length;
-    if (entries > MAX_CVES_PER_SCAN) {
+    if (entries > MAX_CVES_PER_SCAN || packages.size > MAX_PACKAGES) {
       console.warn(JSON.stringify({ event: "cve_scan_too_large", agent: agentId }));
       return [];
     }
-    if (cves.length > 0) {
-      packages.push({ name: text(p.name), current: text(p.current), fixed_version: text(p.fixed_version), cves });
-    }
   }
+  const data = { packages: [...packages].map(([name, p]) => ({ name, ...p, cves: [...p.cves] })) };
   return [
     db
       .prepare(
@@ -85,7 +92,7 @@ export function cveIngestStmts(db: D1Database, agentId: string, result: JobResul
          ON CONFLICT (agent_id) DO UPDATE SET data = excluded.data, total_count = excluded.total_count,
            eval_pending = 1, checked_at = excluded.checked_at`,
       )
-      .bind(agentId, JSON.stringify({ packages }), all.size, now),
+      .bind(agentId, JSON.stringify(data), all.size, now),
     db.prepare("INSERT OR IGNORE INTO cve_info (cve) SELECT value FROM json_each(?)").bind(JSON.stringify([...all])),
   ];
 }
@@ -147,18 +154,21 @@ async function lookUpSeverities(env: Env, now: number): Promise<void> {
   if (pending.results.length === 0) return;
 
   const settled = await Promise.allSettled(pending.results.map((r) => fetchScore(r.cve)));
-  // Everything failing means OSV is down: retry next minute. A single failure is
-  // that CVE's own problem: set it aside until the nightly retry, so it can't
-  // clog the queue for the whole fleet.
-  const outage = settled.every((s) => s.status === "rejected");
   const stmts: D1PreparedStatement[] = [];
   let foundCritical = false;
   settled.forEach((s, i) => {
     if (s.status === "rejected") {
       console.error(JSON.stringify({ event: "cve_lookup_failed", cve: pending.results[i].cve, error: String(s.reason) }));
-      if (outage) return;
+      // Still pending (and still counted as such), but at the back of the queue:
+      // a replaced row gets a new rowid. One failing id can't hold up the fleet.
+      stmts.push(
+        env.DB
+          .prepare("INSERT OR REPLACE INTO cve_info (cve, score) SELECT cve, score FROM cve_info WHERE cve = ?")
+          .bind(pending.results[i].cve),
+      );
+      return;
     }
-    const score = s.status === "fulfilled" ? s.value : null;
+    const score = s.value;
     if (score !== null && score >= CRITICAL_SCORE) foundCritical = true;
     stmts.push(
       env.DB
@@ -172,13 +182,13 @@ async function lookUpSeverities(env: Env, now: number): Promise<void> {
   if (foundCritical || pending.results.length < LOOKUPS_PER_TICK) await markAllForEvaluation(env);
 }
 
-/** CVSS score, or null when nobody has scored the CVE. Throws if OSV is unreachable. */
+/** CVSS score, or null when nobody has scored the CVE. Throws on failures worth retrying. */
 async function fetchScore(cve: string): Promise<number | null> {
   let approximate: number | null = null;
   // Many generic records lack a score; Debian's copy usually has the NVD one.
   for (const id of [cve, `DEBIAN-${cve}`]) {
     const res = await fetch(OSV_VULN_URL + id);
-    if (res.status === 404) {
+    if (res.status === 404 || res.status === 400) {
       await res.body?.cancel();
       continue;
     }
@@ -237,7 +247,7 @@ async function evaluateAgent(env: Env, agent: { agent_id: string; checked_at: nu
          LEFT JOIN cve_info i ON i.cve = c.value
          LEFT JOIN kev k ON k.cve = c.value
          WHERE s.agent_id = ? AND (k.cve IS NOT NULL OR i.score >= ?)
-         ORDER BY kev DESC, i.score DESC, c.value DESC`,
+         ORDER BY kev DESC, i.score DESC, c.value DESC LIMIT 5000`,
       )
       .bind(agent.agent_id, CRITICAL_SCORE)
       .all<Omit<NotableCve, "kev"> & { kev: number }>(),
@@ -289,9 +299,13 @@ async function evaluateAgent(env: Env, agent: { agent_id: string; checked_at: nu
 /** One alert per package. A package with both kinds only gets the KEV alert. */
 export function cveConditions(notable: NotableCve[]): Condition[] {
   const byPackage = new Map<string, NotableCve[]>();
-  for (const n of notable) byPackage.set(n.package, [...(byPackage.get(n.package) ?? []), n]);
+  for (const n of notable) {
+    const list = byPackage.get(n.package);
+    if (list) list.push(n);
+    else byPackage.set(n.package, [n]);
+  }
 
-  return [...byPackage].map(([pkg, list]) => {
+  return [...byPackage].slice(0, MAX_ALERTS_PER_AGENT).map(([pkg, list]) => {
     const kev = list.filter((n) => n.kev);
     const shown = kev.length > 0 ? kev : list;
     const ids = shown.slice(0, 3).map((n) => n.cve).join(", ") + (shown.length > 3 ? ` and ${shown.length - 3} more` : "");
