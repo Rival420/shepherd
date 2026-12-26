@@ -29,6 +29,7 @@ server/
 │   ├── api/              # handlers: agent endpoints + dashboard endpoints
 │   ├── store/            # D1 access layer (prepared statements, batch writes)
 │   ├── scheduler/        # due-job computation, coalescing
+│   ├── cve/              # CVE ingest, severity + KEV lookups, evaluation
 │   ├── alerts/           # rule evaluation + notifier integrations
 │   └── generated/        # TS types generated from ../schema (do not edit)
 ├── migrations/           # D1 migrations (wrangler d1 migrations)
@@ -41,7 +42,7 @@ server/
 
 | Cron | Schedule | Work |
 |---|---|---|
-| `* * * * *` | every minute | Enqueue due scheduled jobs (+ requeue stale deliveries, D-011); check `last_seen` for offline alerts (M4); send pending re-notifications (M4) |
+| `* * * * *` | every minute | Enqueue due scheduled jobs (+ requeue stale deliveries, D-011); check `last_seen` for offline alerts (M4); send pending re-notifications (M4); refresh the KEV list, look up CVE severities and evaluate CVE alerts ([[CVE-Warnings]]) |
 | `0 3 * * *` | nightly 03:00 UTC | Downsample metrics > 48 h old into `metrics_5m` (avg/min/max, kept 30 d), then prune per retention (raw metrics, job log, container events, resolved alerts). Backup = Time Travel + manual export, D-014 ([[Deployment]]) |
 
 Cron delivery is at-least-once → all cron work must be idempotent (the enqueue step coalesces; pruning is naturally idempotent).

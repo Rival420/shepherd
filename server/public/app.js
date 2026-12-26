@@ -142,6 +142,7 @@ async function renderFleet() {
           ${a.capabilities.docker ? `<span class="chip">🐳 ${a.containers_running}/${a.containers_total} up</span>` : ""}
           ${updatesChip(a)}
           ${a.image_updates_available > 0 ? `<span class="chip chip-warn" title="container image updates">⬆ ${a.image_updates_available}</span>` : ""}
+          ${cveChip(a)}
           ${a.reboot_required ? '<span class="chip chip-crit">↻ reboot</span>' : ""}
           <span class="chip">v${esc(a.agent_version || "?")}</span>
         </div>
@@ -170,6 +171,7 @@ async function renderAgent(id) {
     ? await Promise.all([api(`/agents/${id}/containers`), api(`/agents/${id}/container-events`)])
     : null;
   const updates = ["apt", "dnf"].includes(agent.capabilities.pkg) ? await api(`/agents/${id}/updates`) : null;
+  const cves = updates ? await api(`/agents/${id}/cves`) : null;
   const pts = metrics.points;
   const snap = agent.snapshot;
   const state = onlineState(agent);
@@ -220,6 +222,7 @@ async function renderAgent(id) {
         <table><tr><th>pid</th><th>by MEM</th><th>%</th></tr>${topProcs(snap?.top_procs?.mem)}</table>
       </div>
     </div>
+    ${cves ? cvePanel(id, cves) : ""}
     ${updates ? updatesPanel(id, updates, agent) : ""}
     ${docker ? dockerPanels(id, docker[0], docker[1]) : ""}
     <div class="panel" style="margin-top:1rem"><h4>Recent jobs</h4>
@@ -276,6 +279,51 @@ function updatesPanel(agentId, u, agent) {
       <table><tr><th>package</th><th>current</th><th>candidate</th></tr>${pkgRows}</table>${more}` : ""}
   </div>`;
 }
+
+// ---------- CVEs ----------
+
+function cveChip(a) {
+  if (a.cve_kev > 0) return `<span class="chip chip-crit" title="pending updates fix CVEs that are being exploited right now">🔥 ${Number(a.cve_kev)} exploited</span>`;
+  if (a.cve_critical > 0) return `<span class="chip chip-crit" title="pending updates fix critical CVEs">🛡 ${Number(a.cve_critical)} critical</span>`;
+  return "";
+}
+
+function cvePanel(agentId, c) {
+  const scan = `<button class="btn mini" onclick="scanCves('${esc(agentId)}')">Scan now</button>`;
+  if (c.checked_at === null) {
+    return `<div class="panel" style="margin-top:1rem"><h4>🛡 CVEs <span class="muted">(not scanned yet — needs agent 1.0 or newer)</span> ${scan}</h4></div>`;
+  }
+  const rows = c.notable
+    .slice(0, 25)
+    .map(
+      (n) => `<tr>
+        <td><a href="https://www.cve.org/CVERecord?id=${encodeURIComponent(n.cve)}" target="_blank" rel="noopener noreferrer">${esc(n.cve)}</a></td>
+        <td>${n.kev ? '<span class="chip chip-crit" title="CISA Known Exploited Vulnerabilities">🔥 exploited</span>' : ""}
+          ${n.score === null ? "" : `CVSS ${Number(n.score).toFixed(1)}`}</td>
+        <td>${esc(n.package)}</td>
+        <td class="mono muted">${esc(n.current || "—")}</td><td class="mono">${esc(n.fixed_version)}</td></tr>`,
+    )
+    .join("");
+  const more = c.notable.length > 25 ? `<p class="muted">…and ${c.notable.length - 25} more</p>` : "";
+  const counts = [
+    c.kev_count > 0 ? `<span class="status-error">${Number(c.kev_count)} actively exploited</span>` : "",
+    c.critical_count > 0 ? `<span class="status-error">${Number(c.critical_count)} critical</span>` : "",
+  ].filter(Boolean);
+  return `<div class="panel" style="margin-top:1rem">
+    <h4>🛡 CVEs fixed by pending updates — ${counts.join(", ") || "none critical or known to be exploited"}
+      <span class="muted">(${Number(c.total_count)} in total, checked ${ago(c.checked_at)}${c.unscored_count > 0 ? `, still looking up severity for ${Number(c.unscored_count)}` : ""})</span> ${scan}</h4>
+    ${rows ? `<table><tr><th>CVE</th><th>severity</th><th>package</th><th>installed</th><th>fixed in</th></tr>${rows}</table>${more}` : ""}
+  </div>`;
+}
+
+window.scanCves = async function scanCves(agentId) {
+  try {
+    await api(`/agents/${agentId}/jobs`, { method: "POST", body: JSON.stringify({ type: "cve.check" }) });
+    alert("Queued — results appear here within a few minutes.");
+  } catch (err) {
+    alert(`Failed: ${err.message}`);
+  }
+};
 
 window.applyUpdates = async function applyUpdates(agentId, mode) {
   const what = mode === "security" ? "SECURITY updates" : "ALL pending updates";

@@ -15,6 +15,7 @@ Not in [[MVP]]. Recorded so good ideas don't die and scope creep doesn't win.
 - **Automated backup export to R2** — unblocked since R2 Paid is active ([[Decision-Log|D-014]], [[Deployment]]).
 
 ## Maybe
+- **CVE scanning of container images** — would need a real scanner (Trivy/Grype) on the VPS; [[CVE-Warnings]] covers OS packages only.
 - **Raw command execution** — per-agent local opt-in only; see the warning in [[Security]].
 - **Docker actions**: start/stop, prune (reclaim the `system_df` bytes) — pull+recreate graduated with M6.
 - **Private-registry support for image updates** — needs a credential story on agents (D-016 scoped it out).

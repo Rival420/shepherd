@@ -14,6 +14,7 @@ import type {
   MetricsCollectResult,
   UpdatesCheckResult,
 } from "../generated/schema";
+import { cveIngestStmts } from "../cve/cve";
 import { jobId } from "../lib/ids";
 import type { Notification } from "../alerts/engine";
 import { evaluateCheckin } from "../alerts/evaluate";
@@ -42,7 +43,7 @@ const RESULT_TO_JOB_STATUS: Record<JobResult["status"], string> = {
   unsupported: "unsupported",
 };
 
-const SKIP_RAW_FOR_OK = new Set(["metrics.collect", "docker.inspect"]);
+const SKIP_RAW_FOR_OK = new Set(["metrics.collect", "docker.inspect", "cve.check"]);
 
 export async function handleCheckin(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const agent = await authenticateAgent(request, env.DB);
@@ -103,12 +104,22 @@ export async function handleCheckin(request: Request, env: Env, ctx: ExecutionCo
 
     const updatesStmt = updatesInsertStmt(env.DB, agent.id, result, prevUpdates ?? null, now);
     if (updatesStmt) stmts.push(updatesStmt);
+
+    stmts.push(...cveIngestStmts(env.DB, agent.id, result, now));
   }
 
   // Auto security patching (D-017): opt-in, security-only, once per 24 h,
   // never while another apply is pending.
   const autoPatchStmt = await autoSecurityPatchStmt(env, agent, body.results, now);
   if (autoPatchStmt) stmts.push(autoPatchStmt);
+
+  // Rescan right away when the answer just changed: updates were applied, or an
+  // upgraded agent may support cve.check for the first time.
+  const applied = body.results.some((r) => r.type === "updates.apply" && r.status === "ok");
+  if (body.agent.pkg === "apt" || body.agent.pkg === "dnf") {
+    if (applied) stmts.push(enqueueOnceStmt(env.DB, agent.id, "updates.check", now));
+    if (applied || body.agent.version !== agent.agent_version) stmts.push(enqueueOnceStmt(env.DB, agent.id, "cve.check", now));
+  }
 
   for (const job of queued.results) {
     stmts.push(
@@ -150,6 +161,16 @@ export async function handleCheckin(request: Request, env: Env, ctx: ExecutionCo
 
   const resp: CheckinResponse = { jobs, poll_interval_s: pollInterval };
   return json(resp);
+}
+
+function enqueueOnceStmt(db: D1Database, agentId: string, type: string, now: number): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO jobs (id, agent_id, type, params, status, origin, queued_at)
+       SELECT ?1, ?2, ?3, '{}', 'queued', 'auto:rescan', ?4
+       WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE agent_id = ?2 AND type = ?3 AND status = 'queued')`,
+    )
+    .bind(jobId(), agentId, type, now);
 }
 
 // Typed ingest: hot columns for graphs/overview, full payload in `detail`

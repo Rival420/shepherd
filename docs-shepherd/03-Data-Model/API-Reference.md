@@ -35,6 +35,7 @@ That's it. The agent surface is deliberately tiny.
 | GET | `/api/v1/agents/{id}/containers` | Current containers + image-update flags — [[Docker-Monitoring]], [[Milestone-6]] |
 | GET | `/api/v1/agents/{id}/container-events` | 7-day state timeline |
 | GET | `/api/v1/agents/{id}/updates` | Pending updates snapshot — [[Update-Management]] |
+| GET | `/api/v1/agents/{id}/cves` | Counts + exploited/critical CVEs that pending updates fix — [[CVE-Warnings]] |
 
 ### Jobs
 | Method | Path | Purpose |

@@ -52,6 +52,8 @@ export interface AgentSnapshotRow extends Omit<AgentRow, "token_hash"> {
   updates_total: number | null;
   updates_security: number | null;
   reboot_required: number | null;
+  cve_kev: number;
+  cve_critical: number;
 }
 
 export interface UpdatesRow {
@@ -79,13 +81,15 @@ export function listAgents(db: D1Database) {
               COALESCE(cs.total, 0) AS containers_total,
               COALESCE(cs.running, 0) AS containers_running,
               COALESCE(iu.updates_available, 0) AS image_updates_available,
-              u.total_count AS updates_total, u.security_count AS updates_security, u.reboot_required
+              u.total_count AS updates_total, u.security_count AS updates_security, u.reboot_required,
+              COALESCE(cv.kev_count, 0) AS cve_kev, COALESCE(cv.critical_count, 0) AS cve_critical
        FROM agents a
        LEFT JOIN metrics m ON m.agent_id = a.id
          AND m.ts = (SELECT MAX(ts) FROM metrics WHERE agent_id = a.id)
        LEFT JOIN updates u ON u.agent_id = a.id
        LEFT JOIN containers_snapshot cs ON cs.agent_id = a.id
        LEFT JOIN image_updates iu ON iu.agent_id = a.id
+       LEFT JOIN cve_scans cv ON cv.agent_id = a.id
        ORDER BY a.id`,
     )
     .all<AgentSnapshotRow>();
@@ -224,6 +228,7 @@ export function deleteAgent(db: D1Database, agentId: string) {
     "container_events",
     "image_updates",
     "updates",
+    "cve_scans",
     "agent_tags",
   ];
   return db.batch([

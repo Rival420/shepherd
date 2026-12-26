@@ -3,6 +3,7 @@
 import { dueReminders, loadOpenAlerts, reconcile, type Notification } from "../alerts/engine";
 import { dispatch } from "../alerts/notify";
 import { resolveThresholds } from "../alerts/rules";
+import { cveMaintenanceStmts } from "../cve/cve";
 import { jobId } from "../lib/ids";
 import { nowEpoch } from "../lib/http";
 
@@ -47,7 +48,7 @@ export async function runMinuteTick(env: Env): Promise<void> {
     env.DB.prepare("SELECT id, capabilities FROM agents WHERE status = 'active'").all<{ id: string; capabilities: string }>(),
     env.DB.prepare("SELECT agent_id, tag FROM agent_tags").all<{ agent_id: string; tag: string }>(),
     env.DB
-      .prepare("SELECT DISTINCT agent_id, type FROM jobs WHERE status IN ('queued', 'delivered') AND origin LIKE 'schedule:%'")
+      .prepare("SELECT DISTINCT agent_id, type FROM jobs WHERE status IN ('queued', 'delivered') AND (origin LIKE 'schedule:%' OR origin = 'auto:rescan')")
       .all<{ agent_id: string; type: string }>(),
   ]);
 
@@ -73,7 +74,7 @@ export async function runMinuteTick(env: Env): Promise<void> {
       return false;
     }
     if (jobType.startsWith("docker.")) return caps["docker"] === true;
-    if (jobType.startsWith("updates.")) return caps["pkg"] === "apt" || caps["pkg"] === "dnf";
+    if (jobType.startsWith("updates.") || jobType.startsWith("cve.")) return caps["pkg"] === "apt" || caps["pkg"] === "dnf";
     return true;
   };
 
@@ -184,5 +185,6 @@ export async function runNightly(env: Env): Promise<void> {
     env.DB.prepare("DELETE FROM alerts WHERE state = 'resolved' AND resolved_at < ?").bind(now - ALERTS_RETENTION_S),
     // container logs routinely contain secrets — 24 h only (D-019)
     env.DB.prepare("DELETE FROM job_results_raw WHERE type = 'docker.logs' AND reported_at < ?").bind(now - 86400),
+    ...cveMaintenanceStmts(env.DB, now),
   ]);
 }

@@ -49,4 +49,6 @@ The VPS page's updates panel has an **"auto-apply security updates"** toggle (al
 - Per-VPS: full pending list with versions, "Apply updates" / "Apply security only" buttons
 - [[Alerting]] rule: security updates pending > N days
 
-Related: [[Job-System]] · [[Security]] · [[Alerting]]
+A successful `updates.apply` immediately queues a new `updates.check` and `cve.check`, so the dashboard reflects the result.
+
+Related: [[CVE-Warnings]] · [[Job-System]] · [[Security]] · [[Alerting]]

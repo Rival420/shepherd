@@ -43,6 +43,7 @@ Shepherd replaces that with a single dashboard and a pull-based agent that needs
 - [[Monitoring-Metrics]] — CPU, memory, disk, network, uptime
 - [[Docker-Monitoring]] — containers, images, health
 - [[Update-Management]] — OS package updates
+- [[CVE-Warnings]] — critical and exploited CVEs that pending updates fix
 - [[Alerting]] — thresholds and notifications
 
 ### Data & API

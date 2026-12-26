@@ -28,6 +28,7 @@ The job system is the heart of Shepherd. **Everything an agent does is a job** �
 | `docker.inspect` | Containers, images, health, restarts → [[Docker-Monitoring]] | 60 s | 30 s |
 | `updates.check` | List pending OS packages → [[Update-Management]] | daily | 300 s |
 | `updates.apply` | Apply OS updates (opt-in, ad-hoc only) | — | 1800 s |
+| `cve.check` | CVEs that pending OS updates would fix → [[CVE-Warnings]] (D-022) | daily | 240 s |
 | `docker.restart` | Restart one named container (ad-hoc only) | — | 60 s |
 | `docker.logs` | Tail a container's logs, ≤1000 lines / 64 KiB (ad-hoc only; results kept 24 h, D-019) | — | 30 s |
 | `docker.checkupdates` | Compare image digests vs public registries → [[Milestone-6]] (D-016) | daily | 120 s |

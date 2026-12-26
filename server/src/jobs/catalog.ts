@@ -8,6 +8,7 @@ export const DEFAULT_TIMEOUT_S: Record<string, number> = {
   "docker.inspect": 30,
   "updates.check": 300,
   "updates.apply": 1800,
+  "cve.check": 240, // below the 5 min offline threshold: jobs block check-ins
   "docker.restart": 60,
   "docker.logs": 30,
   "docker.checkupdates": 120,

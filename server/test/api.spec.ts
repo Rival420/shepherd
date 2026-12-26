@@ -134,7 +134,9 @@ describe("check-in", () => {
       payload: { pong: true },
     };
     const second = await checkin(creds, [result]);
-    expect(((await second.json()) as { jobs: unknown[] }).jobs).toEqual([]);
+    // (a new agent also gets its first cve.check — D-022)
+    const again = ((await second.json()) as { jobs: Array<{ type: string }> }).jobs;
+    expect(again.filter((j) => j.type !== "cve.check")).toEqual([]);
 
     // Job is done in history
     const history = await SELF.fetch(`${BASE}/api/v1/agents/${creds.agent_id}/jobs`);

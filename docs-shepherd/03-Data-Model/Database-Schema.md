@@ -47,7 +47,7 @@ tags: [data, schema]
 | queued_at, delivered_at, reported_at | TIMESTAMP | |
 | result_error | TEXT | when failed |
 
-Large result payloads do **not** live here — they're decomposed into the typed tables below; raw payloads of the last 14 days go to `job_results_raw` for debugging — **except** successful `metrics.collect`/`docker.inspect` results, which are only stored typed ([[Decision-Log|D-015]] row-write budget).
+Large result payloads do **not** live here — they're decomposed into the typed tables below; raw payloads of the last 14 days go to `job_results_raw` for debugging — **except** successful `metrics.collect`/`docker.inspect`/`cve.check` results, which are only stored typed ([[Decision-Log|D-015]] row-write budget).
 
 ### `schedules`
 | Column | Notes |
@@ -79,6 +79,15 @@ Downsampled twin table `metrics_5m` (avg/min/max) after 48 h. Nightly pruning pe
 
 ### `updates` (current snapshot per agent)
 `agent_id, package_manager, total_count, security_count, reboot_required, packages (JSON), checked_at` — see [[Update-Management]].
+
+### `cve_scans` (per agent — one row)
+`agent_id (PK), data (cve.check payload JSON), total_count, kev_count, critical_count, unscored_count, notable (JSON: exploited/critical only), eval_pending, checked_at` — [[CVE-Warnings]], D-022.
+
+### `cve_info` (fleet-wide CVSS cache)
+`cve (PK), score, checked_at` — `checked_at IS NULL` = lookup pending. Unreferenced rows are dropped nightly; scores refresh monthly, missing ones daily.
+
+### `kev`
+`cve (PK)` — ids in the CISA Known Exploited Vulnerabilities catalog. Next refresh time: `settings['kev.next_refresh_at']`.
 
 ### `alerts`
 | Column | Notes |

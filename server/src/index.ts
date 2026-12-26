@@ -9,6 +9,7 @@ import {
   handleCreateEnrollToken,
   handleEnqueueJob,
   handleAckAlert,
+  handleAgentCves,
   handleDeleteAgent,
   handleGetSettings,
   handleJobDetail,
@@ -22,6 +23,7 @@ import {
 import { handleCheckin } from "./api/checkin";
 import { handleEnroll } from "./api/enroll";
 import { requireDashboardAuth } from "./auth/dashboard";
+import { runCveTick } from "./cve/cve";
 import { apiError } from "./lib/http";
 import { runMinuteTick, runNightly } from "./scheduler/scheduler";
 
@@ -30,6 +32,7 @@ const AGENT_METRICS_RE = /^\/api\/v1\/agents\/([^/]+)\/metrics$/;
 const AGENT_CONTAINERS_RE = /^\/api\/v1\/agents\/([^/]+)\/containers$/;
 const AGENT_CONTAINER_EVENTS_RE = /^\/api\/v1\/agents\/([^/]+)\/container-events$/;
 const AGENT_UPDATES_RE = /^\/api\/v1\/agents\/([^/]+)\/updates$/;
+const AGENT_CVES_RE = /^\/api\/v1\/agents\/([^/]+)\/cves$/;
 const ALERT_ACK_RE = /^\/api\/v1\/alerts\/([^/]+)\/ack$/;
 const JOB_DETAIL_RE = /^\/api\/v1\/jobs\/([^/]+)$/;
 const AGENT_DETAIL_RE = /^\/api\/v1\/agents\/([^/]+)$/;
@@ -80,6 +83,9 @@ export default {
         const updatesMatch = AGENT_UPDATES_RE.exec(pathname);
         if (updatesMatch && method === "GET") return await handleUpdates(request, env, updatesMatch[1]);
 
+        const cvesMatch = AGENT_CVES_RE.exec(pathname);
+        if (cvesMatch && method === "GET") return await handleAgentCves(request, env, cvesMatch[1]);
+
         const detailMatch = AGENT_DETAIL_RE.exec(pathname);
         if (detailMatch && method === "GET") return await handleAgentDetail(request, env, detailMatch[1]);
         if (detailMatch && method === "PATCH") return await handlePatchAgent(request, env, detailMatch[1]);
@@ -115,6 +121,11 @@ export default {
 // (+ M5 adds downsampling and backup export).
 async function minuteTick(env: Env): Promise<void> {
   await runMinuteTick(env);
+  try {
+    await runCveTick(env); // depends on third-party feeds; must never break monitoring
+  } catch (err) {
+    console.error(JSON.stringify({ event: "cve_tick_failed", error: String(err) }));
+  }
 }
 
 async function nightly(env: Env): Promise<void> {

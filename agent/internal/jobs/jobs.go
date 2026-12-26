@@ -39,6 +39,7 @@ func NewRegistry(agentVersion string) *Registry {
 	r.handlers["docker.restart"] = r.dockerRestart
 	r.handlers["updates.check"] = r.updatesCheck
 	r.handlers["updates.apply"] = r.updatesApply
+	r.handlers["cve.check"] = r.cveCheck
 	r.handlers["docker.logs"] = r.dockerLogs
 	r.handlers["docker.checkupdates"] = r.dockerCheckUpdates
 	r.handlers["docker.update"] = r.dockerUpdate

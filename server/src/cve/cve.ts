@@ -1,0 +1,318 @@
+// CVE warnings: ingest, severity + KEV lookups, alert evaluation —
+// docs-shepherd/02-Features/CVE-Warnings.md (D-022).
+//
+// Check-in only stores the scan. Everything that needs the network or joins
+// runs in the minute cron, in small bites that fit the free plan's limits.
+import { loadOpenAlerts, reconcile, RESOLVE_DAMPING_S, type Notification } from "../alerts/engine";
+import { dispatch } from "../alerts/notify";
+import type { Condition } from "../alerts/rules";
+import type { CveCheckResult, JobResult } from "../generated/schema";
+import { nowEpoch } from "../lib/http";
+import { cvssScore } from "./cvss";
+
+export const CRITICAL_SCORE = 9;
+const CVE_RE = /^CVE-\d{4}-\d{4,}$/;
+const MAX_CVES_PER_SCAN = 30_000;
+
+// Two OSV requests at most per CVE; the free plan allows 50 per invocation.
+const LOOKUPS_PER_TICK = 18;
+const OSV_VULN_URL = "https://api.osv.dev/v1/vulns/";
+
+const KEV_URLS = [
+  "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+  "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json",
+];
+const KEV_REFRESH_S = 12 * 3600;
+const KEV_RETRY_S = 3600;
+const KEV_MIN_ENTRIES = 1000; // the catalog only grows; less means a broken download
+
+export interface NotableCve {
+  cve: string;
+  package: string;
+  current: string;
+  fixed_version: string;
+  score: number | null;
+  kev: boolean;
+}
+
+export interface CveScanRow {
+  total_count: number;
+  kev_count: number;
+  critical_count: number;
+  unscored_count: number;
+  notable: string;
+  checked_at: number;
+}
+
+export function getCveScan(db: D1Database, agentId: string) {
+  return db
+    .prepare("SELECT total_count, kev_count, critical_count, unscored_count, notable, checked_at FROM cve_scans WHERE agent_id = ?")
+    .bind(agentId)
+    .first<CveScanRow>();
+}
+
+// ---- ingest (check-in) ----------------------------------------------------------
+
+export function cveIngestStmts(db: D1Database, agentId: string, result: JobResult, now: number): D1PreparedStatement[] {
+  if (result.type !== "cve.check" || result.status !== "ok" || !result.payload) return [];
+  const payload = result.payload as unknown as CveCheckResult;
+  if (!Array.isArray(payload.packages)) return [];
+
+  const all = new Set<string>();
+  const packages: CveCheckResult["packages"] = [];
+  for (const p of payload.packages) {
+    if (typeof p?.name !== "string" || !Array.isArray(p.cves)) continue;
+    const cves = p.cves.filter((c) => typeof c === "string" && CVE_RE.test(c));
+    for (const c of cves) all.add(c);
+    if (all.size > MAX_CVES_PER_SCAN) return [];
+    if (cves.length > 0) {
+      packages.push({ name: p.name, current: String(p.current ?? ""), fixed_version: String(p.fixed_version ?? ""), cves });
+    }
+  }
+  return [
+    db
+      .prepare(
+        `INSERT INTO cve_scans (agent_id, data, total_count, eval_pending, checked_at) VALUES (?, ?, ?, 1, ?)
+         ON CONFLICT (agent_id) DO UPDATE SET data = excluded.data, total_count = excluded.total_count,
+           eval_pending = 1, checked_at = excluded.checked_at`,
+      )
+      .bind(agentId, JSON.stringify({ packages }), all.size, now),
+    db.prepare("INSERT OR IGNORE INTO cve_info (cve) SELECT value FROM json_each(?)").bind(JSON.stringify([...all])),
+  ];
+}
+
+// ---- minute cron ------------------------------------------------------------------
+
+export async function runCveTick(env: Env): Promise<void> {
+  const now = nowEpoch();
+  await refreshKev(env, now);
+  await lookUpSeverities(env, now);
+  await evaluatePending(env, now);
+}
+
+async function refreshKev(env: Env, now: number): Promise<void> {
+  const next = await env.DB.prepare("SELECT value FROM settings WHERE key = 'kev.next_refresh_at'").first<{ value: string }>();
+  if (next && Number(next.value) > now) return;
+
+  const ids = await fetchKevIds();
+  const stmts = [
+    env.DB
+      .prepare(
+        "INSERT INTO settings (key, value) VALUES ('kev.next_refresh_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      )
+      .bind(String(now + (ids ? KEV_REFRESH_S : KEV_RETRY_S))),
+  ];
+  if (ids) {
+    const list = JSON.stringify(ids);
+    stmts.push(
+      env.DB.prepare("INSERT OR IGNORE INTO kev (cve) SELECT value FROM json_each(?)").bind(list),
+      env.DB.prepare("DELETE FROM kev WHERE cve NOT IN (SELECT value FROM json_each(?))").bind(list),
+    );
+  }
+  const [, added, removed] = await env.DB.batch(stmts);
+  if ((added?.meta.changes ?? 0) + (removed?.meta.changes ?? 0) > 0) await markAllForEvaluation(env);
+}
+
+async function fetchKevIds(): Promise<string[] | null> {
+  for (const url of KEV_URLS) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // A regex instead of JSON.parse: 2 MB of text, one field needed, tight CPU budget.
+      const ids = new Set<string>();
+      for (const m of (await res.text()).matchAll(/"cveID"\s*:\s*"(CVE-\d{4}-\d{4,})"/g)) ids.add(m[1]);
+      if (ids.size < KEV_MIN_ENTRIES) throw new Error(`only ${ids.size} entries`);
+      return [...ids];
+    } catch (err) {
+      console.error(JSON.stringify({ event: "kev_refresh_failed", url, error: String(err) }));
+    }
+  }
+  return null;
+}
+
+async function lookUpSeverities(env: Env, now: number): Promise<void> {
+  const pending = await env.DB
+    .prepare("SELECT cve FROM cve_info WHERE checked_at IS NULL ORDER BY rowid LIMIT ?")
+    .bind(LOOKUPS_PER_TICK)
+    .all<{ cve: string }>();
+  if (pending.results.length === 0) return;
+
+  const settled = await Promise.allSettled(pending.results.map((r) => fetchScore(r.cve)));
+  const stmts: D1PreparedStatement[] = [];
+  let foundCritical = false;
+  settled.forEach((s, i) => {
+    if (s.status === "rejected") {
+      console.error(JSON.stringify({ event: "cve_lookup_failed", cve: pending.results[i].cve, error: String(s.reason) }));
+      return; // stays pending, retried next minute
+    }
+    if (s.value !== null && s.value >= CRITICAL_SCORE) foundCritical = true;
+    stmts.push(
+      env.DB
+        .prepare("UPDATE cve_info SET score = COALESCE(?, score), checked_at = ? WHERE cve = ?")
+        .bind(s.value, now, pending.results[i].cve),
+    );
+  });
+  if (stmts.length > 0) await env.DB.batch(stmts);
+  // Re-evaluating is a join over every scan, so only when it can matter:
+  // something critical turned up, or the queue just ran dry.
+  if (foundCritical || pending.results.length < LOOKUPS_PER_TICK) await markAllForEvaluation(env);
+}
+
+/** CVSS score, or null when nobody has scored the CVE. Throws if OSV is unreachable. */
+async function fetchScore(cve: string): Promise<number | null> {
+  let approximate: number | null = null;
+  // Many generic records lack a score; Debian's copy usually has the NVD one.
+  for (const id of [cve, `DEBIAN-${cve}`]) {
+    const res = await fetch(OSV_VULN_URL + id);
+    if (res.status === 404) {
+      await res.body?.cancel();
+      continue;
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const { severity = [] } = (await res.json()) as { severity?: Array<{ type: string; score: string }> };
+    const v3 = severity.filter((s) => s.type === "CVSS_V3").map((s) => cvssScore(s.score) ?? 0);
+    if (v3.length > 0) return Math.max(...v3);
+    const v4 = severity.find((s) => s.type === "CVSS_V4");
+    if (v4) approximate ??= cvssScore(v4.score);
+  }
+  return approximate;
+}
+
+async function markAllForEvaluation(env: Env): Promise<void> {
+  await env.DB.prepare("UPDATE cve_scans SET eval_pending = 1 WHERE total_count > 0 AND eval_pending = 0").run();
+}
+
+async function evaluatePending(env: Env, now: number): Promise<void> {
+  // Scans are daily, but a cleared alert should resolve after the usual 5 minutes.
+  await env.DB
+    .prepare(
+      `UPDATE cve_scans SET eval_pending = 1 WHERE eval_pending = 0 AND agent_id IN
+         (SELECT agent_id FROM alerts WHERE state != 'resolved' AND rule IN ('cve_kev', 'cve_critical') AND clearing_since <= ?)`,
+    )
+    .bind(now - RESOLVE_DAMPING_S)
+    .run();
+
+  const due = await env.DB
+    .prepare(
+      `SELECT s.agent_id, s.checked_at, a.name FROM cve_scans s JOIN agents a ON a.id = s.agent_id
+       WHERE s.eval_pending = 1 AND a.status = 'active' LIMIT 10`,
+    )
+    .all<{ agent_id: string; checked_at: number; name: string }>();
+
+  for (const agent of due.results) {
+    const [rows, unscored, open] = await Promise.all([
+      env.DB
+        .prepare(
+          `SELECT c.value AS cve, p.value ->> '$.name' AS package, p.value ->> '$.current' AS current,
+                  p.value ->> '$.fixed_version' AS fixed_version, i.score, k.cve IS NOT NULL AS kev
+           FROM cve_scans s, json_each(s.data, '$.packages') p, json_each(p.value, '$.cves') c
+           LEFT JOIN cve_info i ON i.cve = c.value
+           LEFT JOIN kev k ON k.cve = c.value
+           WHERE s.agent_id = ? AND (k.cve IS NOT NULL OR i.score >= ?)
+           ORDER BY kev DESC, i.score DESC, c.value DESC`,
+        )
+        .bind(agent.agent_id, CRITICAL_SCORE)
+        .all<Omit<NotableCve, "kev"> & { kev: number }>(),
+      env.DB
+        .prepare(
+          // CROSS JOIN and the unary + pin the plan to a lookup by cve; the planner
+          // otherwise scans the whole pending queue for every CVE of the agent.
+          `SELECT COUNT(DISTINCT c.value) AS n
+           FROM cve_scans s CROSS JOIN json_each(s.data, '$.packages') p CROSS JOIN json_each(p.value, '$.cves') c
+           CROSS JOIN cve_info i ON i.cve = c.value
+           WHERE s.agent_id = ? AND +i.checked_at IS NULL`,
+        )
+        .bind(agent.agent_id)
+        .first<{ n: number }>(),
+      loadOpenAlerts(env.DB, agent.agent_id),
+    ]);
+    const notable: NotableCve[] = rows.results.map((r) => ({ ...r, kev: r.kev === 1 }));
+    const distinct = (list: NotableCve[]) => new Set(list.map((n) => n.cve)).size;
+
+    const { stmts, notifications } = reconcile(
+      env.DB,
+      agent.agent_id,
+      agent.name,
+      ["cve_kev", "cve_critical"],
+      cveConditions(notable),
+      open.results,
+      now,
+    );
+    await env.DB.batch([
+      ...stmts,
+      env.DB
+        .prepare(
+          // checked_at guard: a scan that arrived meanwhile keeps its own evaluation
+          `UPDATE cve_scans SET notable = ?, kev_count = ?, critical_count = ?, unscored_count = ?, eval_pending = 0
+           WHERE agent_id = ? AND checked_at = ?`,
+        )
+        .bind(
+          JSON.stringify(notable),
+          distinct(notable.filter((n) => n.kev)),
+          distinct(notable.filter((n) => (n.score ?? 0) >= CRITICAL_SCORE)),
+          unscored?.n ?? 0,
+          agent.agent_id,
+          agent.checked_at,
+        ),
+    ]);
+    await dispatch(env, summarize(notifications));
+  }
+}
+
+/** One alert per package. A package with both kinds only gets the KEV alert. */
+export function cveConditions(notable: NotableCve[]): Condition[] {
+  const byPackage = new Map<string, NotableCve[]>();
+  for (const n of notable) byPackage.set(n.package, [...(byPackage.get(n.package) ?? []), n]);
+
+  return [...byPackage].map(([pkg, list]) => {
+    const kev = list.filter((n) => n.kev);
+    const shown = kev.length > 0 ? kev : list;
+    const ids = shown.slice(0, 3).map((n) => n.cve).join(", ") + (shown.length > 3 ? ` and ${shown.length - 3} more` : "");
+    return {
+      rule: kev.length > 0 ? "cve_kev" : "cve_critical",
+      subject: pkg,
+      severity: "critical" as const,
+      message:
+        kev.length > 0
+          ? `${pkg}: pending update fixes actively exploited ${ids} (CISA KEV)`
+          : `${pkg}: pending update fixes critical ${ids}`,
+    };
+  });
+}
+
+/** A neglected box can fire for a dozen packages at once; send that as one message. */
+function summarize(notifications: Notification[]): Notification[] {
+  const out: Notification[] = [];
+  for (const kind of ["fired", "resolved"] as const) {
+    const list = notifications.filter((n) => n.kind === kind);
+    if (list.length <= 3) {
+      out.push(...list);
+      continue;
+    }
+    const names = list.map((n) => n.message.split(":")[0]);
+    const exploited = list.filter((n) => n.message.includes("(CISA KEV)")).length;
+    out.push({
+      ...list[0],
+      message: `critical CVEs fixed by updates to ${list.length} packages${exploited > 0 ? `, ${exploited} with actively exploited CVEs` : ""}: ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""}`,
+    });
+  }
+  return out;
+}
+
+// ---- nightly ------------------------------------------------------------------------
+
+export function cveMaintenanceStmts(db: D1Database, now: number): D1PreparedStatement[] {
+  return [
+    db.prepare(
+      `DELETE FROM cve_info WHERE cve NOT IN
+         (SELECT c.value FROM cve_scans s, json_each(s.data, '$.packages') p, json_each(p.value, '$.cves') c)`,
+    ),
+    // Scores change: retry unscored CVEs daily, the rest monthly (old score kept meanwhile).
+    db
+      .prepare("UPDATE cve_info SET checked_at = NULL WHERE (score IS NULL AND checked_at < ?) OR checked_at < ?")
+      .bind(now - 20 * 3600, now - 30 * 86400),
+  ];
+}

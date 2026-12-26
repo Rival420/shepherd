@@ -34,6 +34,7 @@ loop every poll_interval (default 30s, jittered ±10%):
 | `/proc`, `/sys` (via gopsutil) | CPU, memory, disk, network, uptime, load — see [[Monitoring-Metrics]] |
 | `/var/run/docker.sock` | Container/image/health data — see [[Docker-Monitoring]] |
 | Package manager (`apt`, `dnf`) | Pending updates — see [[Update-Management]] |
+| `api.osv.dev` (outbound, apt only) | CVEs fixed by pending updates — see [[CVE-Warnings]] |
 | OS release files | Distro, kernel version |
 
 Docker socket access requires the agent's user to be in the `docker` group (or run as root). If the socket is absent, Docker jobs are skipped and the agent reports `docker: unavailable`.

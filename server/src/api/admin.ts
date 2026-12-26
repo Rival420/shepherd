@@ -1,5 +1,6 @@
 // Dashboard-realm endpoints (Milestone 0 subset) —
 // docs-shepherd/03-Data-Model/API-Reference.md
+import { getCveScan } from "../cve/cve";
 import { isKnownJobType } from "../jobs/catalog";
 import { newToken, sha256Hex } from "../lib/crypto";
 import { apiError, json, nowEpoch, parseJson } from "../lib/http";
@@ -206,6 +207,19 @@ export async function handlePutSettings(request: Request, env: Env): Promise<Res
     ),
   );
   return json({ ok: true, updated: entries.map(([k]) => k) });
+}
+
+/** GET /api/v1/agents/{id}/cves — critical / known-exploited CVEs that pending updates fix */
+export async function handleAgentCves(_request: Request, env: Env, agentIdParam: string): Promise<Response> {
+  const agent = await getAgentById(env.DB, agentIdParam);
+  if (!agent) return apiError(404, "not_found", "no such agent");
+  const row = await getCveScan(env.DB, agent.id);
+  if (!row) return json({ checked_at: null, notable: [] });
+  return json({
+    ...row,
+    notable: JSON.parse(row.notable) as unknown[],
+    checked_at: new Date(row.checked_at * 1000).toISOString(),
+  });
 }
 
 /** GET /api/v1/agents/{id}/updates — pending OS updates snapshot */

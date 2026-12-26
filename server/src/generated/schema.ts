@@ -84,6 +84,24 @@ export interface AgentPingResult {
   pong: boolean;
 }
 
+export interface CveCheckParams {
+}
+
+export interface CvePackage {
+  /** source package */
+  name: string;
+  current: string;
+  /** version the pending update installs */
+  fixed_version: string;
+  cves: string[];
+}
+
+export interface CveCheckResult {
+  package_manager: "apt" | "dnf";
+  /** kernel last */
+  packages: CvePackage[];
+}
+
 export interface DockerCheckupdatesParams {
 }
 
@@ -282,5 +300,5 @@ export interface UpdatesCheckResult {
   reboot_required: boolean;
 }
 
-export const JOB_TYPES = ["agent.info","agent.ping","docker.checkupdates","docker.inspect","docker.logs","docker.restart","docker.update","metrics.collect","system.reboot","updates.apply","updates.check"] as const;
+export const JOB_TYPES = ["agent.info","agent.ping","cve.check","docker.checkupdates","docker.inspect","docker.logs","docker.restart","docker.update","metrics.collect","system.reboot","updates.apply","updates.check"] as const;
 export type JobType = (typeof JOB_TYPES)[number];

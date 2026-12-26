@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/cve.check.json",
+  "title": "CveCheck",
+  "description": "List the CVEs that pending OS updates would fix (daily; D-022) — docs-shepherd/02-Features/CVE-Warnings.md",
+  "$defs": {
+    "CveCheckParams": {
+      "type": "object",
+      "properties": {}
+    },
+    "CvePackage": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "source package" },
+        "current": { "type": "string" },
+        "fixed_version": { "type": "string", "description": "version the pending update installs" },
+        "cves": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["name", "current", "fixed_version", "cves"]
+    },
+    "CveCheckResult": {
+      "type": "object",
+      "properties": {
+        "package_manager": { "type": "string", "enum": ["apt", "dnf"] },
+        "packages": { "type": "array", "items": { "$ref": "#/$defs/CvePackage" }, "description": "kernel last" }
+      },
+      "required": ["package_manager", "packages"]
+    }
+  }
+}

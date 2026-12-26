@@ -8,6 +8,11 @@ Append-only. Newest on top. Every entry: context → decision → consequences. 
 
 ---
 
+## 2026-12-26 — D-022: CVE warnings = pending updates × KEV/CVSS; version 1.0
+**Context:** "Security updates pending" doesn't say whether something urgent is among them. The owner asked for simple warnings, above all for critical and known-exploited CVEs.
+**Decision:** Only report CVEs that a *pending update* fixes, so every warning is actionable. The agent finds the CVEs (OSV.dev diff of installed vs candidate version on apt, distro advisories on dnf), like image checks in D-016. The Worker adds the CISA KEV list and CVSS scores in its minute cron, in small batches that fit the free plan. Alerts are per package, both kinds `critical`. Rejected: a full scanner (Trivy/Grype) on every VPS (heavy, and mostly lists unfixable CVEs); Debian's and Ubuntu's full security feeds and OSV's full records (tens of MB, too large for a Worker); NVD's API (rate limits).
+**Consequences:** New outbound dependency on `api.osv.dev` from Debian/Ubuntu agents and on OSV/CISA from the Worker; if they fail, only CVE data goes stale. Unfixed CVEs and container images are out of scope. With this the job catalog covers the original vision, so the agent and server move to **1.0.0**.
+
 ## 2026-12-26 — D-021: Deployment identity stays out of git
 **Context:** The repo is being prepared for public release; `wrangler.jsonc`, the installer default and several docs named one concrete deployment.
 **Decision:** `server/wrangler.jsonc` is gitignored with a committed `wrangler.example.jsonc`. The build stamps `BASE_URL` into the served `install.sh`, and refuses to run without a real value. Tests use the example config. Docs, schema `$id`s and the Go module path use neutral names. Older entries in this log were edited only to remove the concrete domain.

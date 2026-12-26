@@ -20,6 +20,8 @@ Shepherd's job is to tell you about problems **before** you notice them yourself
 | Container unhealthy | unhealthy 2 consecutive samples | [[Docker-Monitoring]] |
 | Security updates stale | security updates pending > 3 days | [[Update-Management]] |
 | Reboot pending | reboot required > 7 days | [[Update-Management]] |
+| Exploited CVE | pending update fixes a CVE in the CISA KEV catalog (critical) | [[CVE-Warnings]] |
+| Critical CVE | pending update fixes a CVE with CVSS ≥ 9.0 (critical) | [[CVE-Warnings]] |
 
 Per-agent and per-tag overrides supported (e.g. a build box is allowed 100% CPU).
 

@@ -81,6 +81,21 @@ type AgentPingResult struct {
 	Pong bool `json:"pong"`
 }
 
+type CveCheckParams struct {
+}
+
+type CvePackage struct {
+	Name string `json:"name"` // source package
+	Current string `json:"current"`
+	FixedVersion string `json:"fixed_version"` // version the pending update installs
+	Cves []string `json:"cves"`
+}
+
+type CveCheckResult struct {
+	PackageManager string `json:"package_manager"`
+	Packages []CvePackage `json:"packages"` // kernel last
+}
+
 type DockerCheckupdatesParams struct {
 }
 
@@ -261,4 +276,4 @@ type UpdatesCheckResult struct {
 }
 
 // JobTypes is the catalog of job types defined in schema/jobs/.
-var JobTypes = []string{"agent.info", "agent.ping", "docker.checkupdates", "docker.inspect", "docker.logs", "docker.restart", "docker.update", "metrics.collect", "system.reboot", "updates.apply", "updates.check"}
+var JobTypes = []string{"agent.info", "agent.ping", "cve.check", "docker.checkupdates", "docker.inspect", "docker.logs", "docker.restart", "docker.update", "metrics.collect", "system.reboot", "updates.apply", "updates.check"}

@@ -7,6 +7,7 @@ Pull-based monitoring for a handful of VPSes, with **no monitoring server to run
 - CPU, memory, disk and network charts per VPS
 - Docker containers: status, health, logs, restarts and image updates
 - Pending OS updates (apt and dnf), with optional remote patching and reboots
+- Warnings when a pending update fixes a critical CVE or one that is [known to be exploited](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
 - Alerts through ntfy, a signed webhook or email
 
 The agent only runs a fixed list of job types. The server can't send it arbitrary shell commands.
@@ -93,6 +94,12 @@ npx wrangler secret put SHEPHERD_EMAIL_API_KEY
 ```
 
 The first signs webhook payloads; the second is the API key for a Resend-compatible email service.
+
+## CVE warnings
+
+Once a day each agent works out which CVEs its pending OS updates would fix. Shepherd alerts on those with a CVSS score of 9.0 or higher, or listed by CISA as exploited. Critical ones can take a few hours to all appear after the first scan.
+
+It only covers apt and dnf packages with a fix available, not Docker images or software installed another way. On Debian and Ubuntu, the names and versions of packages with pending updates are sent to [OSV.dev](https://osv.dev). See [CVE warnings](docs-shepherd/02-Features/CVE-Warnings.md).
 
 ## Troubleshooting
 
