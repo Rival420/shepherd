@@ -20,7 +20,7 @@ import (
 // Bump the minor with each milestone that changes the job catalog
 // (docs-shepherd/05-Roadmap/) — the dashboard shows this per agent and it's
 // the only way to see who's running which capabilities.
-const version = "1.0.0"
+const version = "1.0.1"
 
 func main() {
 	configPath := flag.String("config", "/etc/shepherd/agent.toml", "path to agent config")

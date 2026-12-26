@@ -11,8 +11,11 @@ import { nowEpoch } from "../lib/http";
 import { cvssScore } from "./cvss";
 
 export const CRITICAL_SCORE = 9;
-const CVE_RE = /^CVE-\d{4}-\d{4,}$/;
-const MAX_CVES_PER_SCAN = 30_000;
+// Scans come from agents, which may be compromised: bound everything they send.
+const CVE_RE = /^CVE-\d{4}-\d{4,7}$/;
+const MAX_CVES_PER_SCAN = 30_000; // counted per package; a years-old Debian kernel has about 10,000
+const MAX_FIELD_LENGTH = 200;
+const MAX_NOTABLE = 500;
 
 // Two OSV requests at most per CVE; the free plan allows 50 per invocation.
 const LOOKUPS_PER_TICK = 18;
@@ -59,14 +62,20 @@ export function cveIngestStmts(db: D1Database, agentId: string, result: JobResul
   if (!Array.isArray(payload.packages)) return [];
 
   const all = new Set<string>();
+  const text = (v: unknown) => String(v ?? "").slice(0, MAX_FIELD_LENGTH);
+  let entries = 0;
   const packages: CveCheckResult["packages"] = [];
   for (const p of payload.packages) {
     if (typeof p?.name !== "string" || !Array.isArray(p.cves)) continue;
     const cves = p.cves.filter((c) => typeof c === "string" && CVE_RE.test(c));
     for (const c of cves) all.add(c);
-    if (all.size > MAX_CVES_PER_SCAN) return [];
+    entries += cves.length;
+    if (entries > MAX_CVES_PER_SCAN) {
+      console.warn(JSON.stringify({ event: "cve_scan_too_large", agent: agentId }));
+      return [];
+    }
     if (cves.length > 0) {
-      packages.push({ name: p.name, current: String(p.current ?? ""), fixed_version: String(p.fixed_version ?? ""), cves });
+      packages.push({ name: text(p.name), current: text(p.current), fixed_version: text(p.fixed_version), cves });
     }
   }
   return [
@@ -138,18 +147,23 @@ async function lookUpSeverities(env: Env, now: number): Promise<void> {
   if (pending.results.length === 0) return;
 
   const settled = await Promise.allSettled(pending.results.map((r) => fetchScore(r.cve)));
+  // Everything failing means OSV is down: retry next minute. A single failure is
+  // that CVE's own problem: set it aside until the nightly retry, so it can't
+  // clog the queue for the whole fleet.
+  const outage = settled.every((s) => s.status === "rejected");
   const stmts: D1PreparedStatement[] = [];
   let foundCritical = false;
   settled.forEach((s, i) => {
     if (s.status === "rejected") {
       console.error(JSON.stringify({ event: "cve_lookup_failed", cve: pending.results[i].cve, error: String(s.reason) }));
-      return; // stays pending, retried next minute
+      if (outage) return;
     }
-    if (s.value !== null && s.value >= CRITICAL_SCORE) foundCritical = true;
+    const score = s.status === "fulfilled" ? s.value : null;
+    if (score !== null && score >= CRITICAL_SCORE) foundCritical = true;
     stmts.push(
       env.DB
         .prepare("UPDATE cve_info SET score = COALESCE(?, score), checked_at = ? WHERE cve = ?")
-        .bind(s.value, now, pending.results[i].cve),
+        .bind(score, now, pending.results[i].cve),
     );
   });
   if (stmts.length > 0) await env.DB.batch(stmts);
@@ -203,63 +217,73 @@ async function evaluatePending(env: Env, now: number): Promise<void> {
     .all<{ agent_id: string; checked_at: number; name: string }>();
 
   for (const agent of due.results) {
-    const [rows, unscored, open] = await Promise.all([
-      env.DB
-        .prepare(
-          `SELECT c.value AS cve, p.value ->> '$.name' AS package, p.value ->> '$.current' AS current,
-                  p.value ->> '$.fixed_version' AS fixed_version, i.score, k.cve IS NOT NULL AS kev
-           FROM cve_scans s, json_each(s.data, '$.packages') p, json_each(p.value, '$.cves') c
-           LEFT JOIN cve_info i ON i.cve = c.value
-           LEFT JOIN kev k ON k.cve = c.value
-           WHERE s.agent_id = ? AND (k.cve IS NOT NULL OR i.score >= ?)
-           ORDER BY kev DESC, i.score DESC, c.value DESC`,
-        )
-        .bind(agent.agent_id, CRITICAL_SCORE)
-        .all<Omit<NotableCve, "kev"> & { kev: number }>(),
-      env.DB
-        .prepare(
-          // CROSS JOIN and the unary + pin the plan to a lookup by cve; the planner
-          // otherwise scans the whole pending queue for every CVE of the agent.
-          `SELECT COUNT(DISTINCT c.value) AS n
-           FROM cve_scans s CROSS JOIN json_each(s.data, '$.packages') p CROSS JOIN json_each(p.value, '$.cves') c
-           CROSS JOIN cve_info i ON i.cve = c.value
-           WHERE s.agent_id = ? AND +i.checked_at IS NULL`,
-        )
-        .bind(agent.agent_id)
-        .first<{ n: number }>(),
-      loadOpenAlerts(env.DB, agent.agent_id),
-    ]);
-    const notable: NotableCve[] = rows.results.map((r) => ({ ...r, kev: r.kev === 1 }));
-    const distinct = (list: NotableCve[]) => new Set(list.map((n) => n.cve)).size;
-
-    const { stmts, notifications } = reconcile(
-      env.DB,
-      agent.agent_id,
-      agent.name,
-      ["cve_kev", "cve_critical"],
-      cveConditions(notable),
-      open.results,
-      now,
-    );
-    await env.DB.batch([
-      ...stmts,
-      env.DB
-        .prepare(
-          // checked_at guard: a scan that arrived meanwhile keeps its own evaluation
-          `UPDATE cve_scans SET notable = ?, kev_count = ?, critical_count = ?, unscored_count = ?, eval_pending = 0
-           WHERE agent_id = ? AND checked_at = ?`,
-        )
-        .bind(
-          JSON.stringify(notable),
-          distinct(notable.filter((n) => n.kev)),
-          distinct(notable.filter((n) => (n.score ?? 0) >= CRITICAL_SCORE)),
-          unscored?.n ?? 0,
-          agent.agent_id,
-          agent.checked_at,
-        ),
-    ]);
-    await dispatch(env, summarize(notifications));
+    try {
+      await evaluateAgent(env, agent, now);
+    } catch (err) {
+      // One agent's bad data must not hold up the others; its next scan retries.
+      console.error(JSON.stringify({ event: "cve_eval_failed", agent: agent.agent_id, error: String(err) }));
+      await env.DB.prepare("UPDATE cve_scans SET eval_pending = 0 WHERE agent_id = ?").bind(agent.agent_id).run();
+    }
   }
+}
+
+async function evaluateAgent(env: Env, agent: { agent_id: string; checked_at: number; name: string }, now: number): Promise<void> {
+  const [rows, unscored, open] = await Promise.all([
+    env.DB
+      .prepare(
+        `SELECT c.value AS cve, p.value ->> '$.name' AS package, p.value ->> '$.current' AS current,
+                p.value ->> '$.fixed_version' AS fixed_version, i.score, k.cve IS NOT NULL AS kev
+         FROM cve_scans s, json_each(s.data, '$.packages') p, json_each(p.value, '$.cves') c
+         LEFT JOIN cve_info i ON i.cve = c.value
+         LEFT JOIN kev k ON k.cve = c.value
+         WHERE s.agent_id = ? AND (k.cve IS NOT NULL OR i.score >= ?)
+         ORDER BY kev DESC, i.score DESC, c.value DESC`,
+      )
+      .bind(agent.agent_id, CRITICAL_SCORE)
+      .all<Omit<NotableCve, "kev"> & { kev: number }>(),
+    env.DB
+      .prepare(
+        // CROSS JOIN and the unary + pin the plan to a lookup by cve; the planner
+        // otherwise scans the whole pending queue for every CVE of the agent.
+        `SELECT COUNT(DISTINCT c.value) AS n
+         FROM cve_scans s CROSS JOIN json_each(s.data, '$.packages') p CROSS JOIN json_each(p.value, '$.cves') c
+         CROSS JOIN cve_info i ON i.cve = c.value
+         WHERE s.agent_id = ? AND +i.checked_at IS NULL`,
+      )
+      .bind(agent.agent_id)
+      .first<{ n: number }>(),
+    loadOpenAlerts(env.DB, agent.agent_id),
+  ]);
+  const notable: NotableCve[] = rows.results.map((r) => ({ ...r, kev: r.kev === 1 }));
+  const distinct = (list: NotableCve[]) => new Set(list.map((n) => n.cve)).size;
+
+  const { stmts, notifications } = reconcile(
+    env.DB,
+    agent.agent_id,
+    agent.name,
+    ["cve_kev", "cve_critical"],
+    cveConditions(notable),
+    open.results,
+    now,
+  );
+  await env.DB.batch([
+    ...stmts,
+    env.DB
+      .prepare(
+        // checked_at guard: a scan that arrived meanwhile keeps its own evaluation
+        `UPDATE cve_scans SET notable = ?, kev_count = ?, critical_count = ?, unscored_count = ?, eval_pending = 0
+         WHERE agent_id = ? AND checked_at = ?`,
+      )
+      .bind(
+        JSON.stringify(notable.slice(0, MAX_NOTABLE)),
+        distinct(notable.filter((n) => n.kev)),
+        distinct(notable.filter((n) => (n.score ?? 0) >= CRITICAL_SCORE)),
+        unscored?.n ?? 0,
+        agent.agent_id,
+        agent.checked_at,
+      ),
+  ]);
+  await dispatch(env, summarize(notifications));
 }
 
 /** One alert per package. A package with both kinds only gets the KEV alert. */

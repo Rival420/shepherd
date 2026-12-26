@@ -138,6 +138,26 @@ describe("CVE warnings", () => {
     expect(await cves(creds)).toMatchObject({ unscored_count: 0, critical_count: 1 });
   });
 
+  it("does not let one agent's data block the others", async () => {
+    const [bad, good] = [await enroll(), await enroll()];
+    await checkin(bad, [scan([pkg("x".repeat(5000), ["CVE-2025-1", `CVE-2025-${"9".repeat(50)}`, "CVE-2025-6666"])])]);
+    await env.DB.prepare("UPDATE cve_scans SET data = '{broken' WHERE agent_id = ?").bind(bad.agent_id).run();
+    await env.DB.prepare("INSERT INTO kev (cve) VALUES ('CVE-2025-7777')").run();
+    await checkin(good, [scan([pkg("sudo", ["CVE-2025-7777"])])]);
+
+    // CVE-2025-6666 keeps failing on its own; the rest works
+    const real = mockNetwork({ scores: { "CVE-2025-7777": LOW } });
+    const ok = globalThis.fetch;
+    vi.stubGlobal("fetch", (u) => (String(u).includes("6666") ? Promise.resolve(new Response("", { status: 400 })) : ok(u)));
+    await runCveTick(env);
+
+    expect(real.length).toBeGreaterThan(0);
+    expect(await alerts(good)).toMatchObject([{ rule: "cve_kev", subject: "sudo" }]);
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM cve_info WHERE checked_at IS NULL").first();
+    expect(left.n).toBe(0);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM cve_scans WHERE eval_pending = 1").first()).n).toBe(0);
+  });
+
   it("resolves about 5 minutes after the package was updated", async () => {
     const creds = await enroll();
     await env.DB.prepare("INSERT INTO kev (cve) VALUES ('CVE-2025-1111')").run();

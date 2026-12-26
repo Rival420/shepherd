@@ -13,6 +13,7 @@ Shepherd manages root-adjacent access to every VPS you own — security posture 
 | Attacker reaches agent from network | Agents have **no listening ports** — nothing to reach |
 | Stolen agent token | Token only allows check-in as that one agent: submitting its own results + receiving its jobs. Revocable server-side. Cannot read other agents' data |
 | Compromised server pushes malicious jobs | **Allowlisted job catalog** compiled into the agent — no arbitrary shell in v1. Highest-impact job is `updates.apply` |
+| Hacked VPS attacks the dashboard or other VPSes | Everything an agent reports is untrusted: the dashboard escapes every value (also "numbers"), and CVE scans are size-limited and evaluated per agent so one can't block the rest ([[CVE-Warnings]]) |
 | Dashboard exposed to internet | Dashboard routes sit behind **Cloudflare Access** — authentication happens before requests reach the Worker; see [[Deployment]] |
 | Cloudflare account compromise | The account becomes the root of trust (deploys, D1, Access policies). Protect it: strong password + hardware-key 2FA, no shared use. Even then: job allowlist bounds the blast radius on the fleet |
 | Results tampering in transit | HTTPS everywhere by construction — Workers are only reachable over Cloudflare's TLS edge |

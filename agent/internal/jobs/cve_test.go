@@ -109,3 +109,10 @@ Description : no ids here
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestAdvisoryTextCannotInjectOptions(t *testing.T) {
+	rows := parseAdvisoryText("Name : X\nDescription : CVE-2026-0001 --pipe=id-1-1.x86_64 -e-1-1.noarch\n  Packages : gtk+-3.0-1.fc42.x86_64\n")
+	if len(rows) != 1 || rows[0].name != "gtk+" {
+		t.Errorf("got %+v", rows)
+	}
+}

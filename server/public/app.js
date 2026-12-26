@@ -18,6 +18,8 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
+// Agents are untrusted: a hacked VPS controls every value it reports, including
+// "numbers". Anything from the API goes through esc() or real number formatting.
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function ago(iso) {
@@ -139,9 +141,9 @@ async function renderFleet() {
         </div>
         <div class="chips">
           <span class="chip">${esc(a.os || "unknown os")}</span>
-          ${a.capabilities.docker ? `<span class="chip">🐳 ${a.containers_running}/${a.containers_total} up</span>` : ""}
+          ${a.capabilities.docker ? `<span class="chip">🐳 ${esc(a.containers_running)}/${esc(a.containers_total)} up</span>` : ""}
           ${updatesChip(a)}
-          ${a.image_updates_available > 0 ? `<span class="chip chip-warn" title="container image updates">⬆ ${a.image_updates_available}</span>` : ""}
+          ${a.image_updates_available > 0 ? `<span class="chip chip-warn" title="container image updates">⬆ ${esc(a.image_updates_available)}</span>` : ""}
           ${cveChip(a)}
           ${a.reboot_required ? '<span class="chip chip-crit">↻ reboot</span>' : ""}
           <span class="chip">v${esc(a.agent_version || "?")}</span>
@@ -184,7 +186,7 @@ async function renderAgent(id) {
     .join("");
 
   const topProcs = (list) =>
-    (list ?? []).map((p) => `<tr><td class="mono">${p.pid}</td><td>${esc(p.name)}</td><td>${p.pct.toFixed(1)}%</td></tr>`).join("");
+    (list ?? []).map((p) => `<tr><td class="mono">${esc(p.pid)}</td><td>${esc(p.name)}</td><td>${p.pct.toFixed(1)}%</td></tr>`).join("");
 
   app.innerHTML = `
     <p><a href="#/">← fleet</a></p>
@@ -247,8 +249,8 @@ function updatesChip(a) {
   if (a.updates_total == null) return "";
   if (a.updates_total === 0) return '<span class="chip">✓ up to date</span>';
   const cls = a.updates_security > 0 ? "chip-crit" : "chip-warn";
-  const sec = a.updates_security > 0 ? ` (${a.updates_security} sec)` : "";
-  return `<span class="chip ${cls}">📦 ${a.updates_total}${sec}</span>`;
+  const sec = a.updates_security > 0 ? ` (${esc(a.updates_security)} sec)` : "";
+  return `<span class="chip ${cls}">📦 ${esc(a.updates_total)}${sec}</span>`;
 }
 
 function updatesPanel(agentId, u, agent) {
@@ -267,7 +269,7 @@ function updatesPanel(agentId, u, agent) {
     .join("");
   const more = (u.packages?.length ?? 0) > 40 ? `<p class="muted">…and ${u.packages.length - 40} more</p>` : "";
   return `<div class="panel" style="margin-top:1rem">
-    <h4>📦 Updates — ${u.total_count} pending${u.security_count ? `, <span class="status-error">${u.security_count} security</span>` : ""}
+    <h4>📦 Updates — ${esc(u.total_count)} pending${u.security_count ? `, <span class="status-error">${esc(u.security_count)} security</span>` : ""}
       ${u.reboot_required ? ' · <span class="status-error">reboot required</span>' : ""}
       <span class="muted">(${esc(u.package_manager)}, checked ${ago(u.checked_at)})</span></h4>
     ${u.total_count > 0 ? `
@@ -364,7 +366,7 @@ function dockerPanels(agentId, containersResp, eventsResp) {
           const mem = c.state === "running" ? `${fmtBytes(c.mem_used)}${c.mem_limit ? " / " + fmtBytes(c.mem_limit) : ""}` : "—";
           return `<tr>
             <td><span class="dot ${c.state === "running" ? "on" : "off"}" style="display:inline-block"></span> ${esc(c.name)}
-              ${c.restart_count > 0 ? `<span class="chip" title="restart count">↻ ${c.restart_count}</span>` : ""}
+              ${c.restart_count > 0 ? `<span class="chip" title="restart count">↻ ${esc(c.restart_count)}</span>` : ""}
               ${c.image_update_available ? '<span class="chip chip-warn" title="newer image in registry">⬆</span>' : ""}</td>
             <td class="mono muted">${esc(c.image)}</td>
             <td class="status-${stateCls === "ok" ? "done" : stateCls === "crit" ? "error" : "queued"}">${esc(c.state)}${health}</td>
@@ -589,11 +591,11 @@ async function renderAlerts() {
       </div>
       <div class="panel"><h4>🎚 Thresholds</h4>
         <div class="form-grid">
-          <label>disk warn %</label><input type="number" id="t-dwarn" value="${t.disk_warn_pct ?? 85}">
-          <label>disk critical %</label><input type="number" id="t-dcrit" value="${t.disk_crit_pct ?? 95}">
-          <label>offline after (min)</label><input type="number" id="t-off" value="${t.offline_min ?? 5}">
-          <label>CPU sustained %</label><input type="number" id="t-cpu" value="${t.cpu_sustained_pct ?? 90}">
-          <label>security stale (days)</label><input type="number" id="t-sec" value="${t.security_stale_days ?? 3}">
+          <label>disk warn %</label><input type="number" id="t-dwarn" value="${esc(t.disk_warn_pct ?? 85)}">
+          <label>disk critical %</label><input type="number" id="t-dcrit" value="${esc(t.disk_crit_pct ?? 95)}">
+          <label>offline after (min)</label><input type="number" id="t-off" value="${esc(t.offline_min ?? 5)}">
+          <label>CPU sustained %</label><input type="number" id="t-cpu" value="${esc(t.cpu_sustained_pct ?? 90)}">
+          <label>security stale (days)</label><input type="number" id="t-sec" value="${esc(t.security_stale_days ?? 3)}">
         </div>
       </div>
     </div>
@@ -680,7 +682,7 @@ async function route() {
   const hash = location.hash || "#/";
   refreshAlertBadge();
   try {
-    const agentMatch = /^#\/agents\/(.+)$/.exec(hash);
+    const agentMatch = /^#\/agents\/(a_[0-9A-Z]+)$/.exec(hash);
     if (agentMatch) {
       await renderAgent(agentMatch[1]);
       refreshTimer = setTimeout(route, 60_000);

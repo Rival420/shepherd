@@ -29,8 +29,9 @@ var (
 
 	cveIDRe     = regexp.MustCompile(`^(?:UBUNTU-|DEBIAN-)?(CVE-\d{4}-\d{4,})$`)
 	dottedAbiRe = regexp.MustCompile(`^(\d+\.\d+\.\d+)\.(\d+)\.\d+`)
-	nevraRe     = regexp.MustCompile(`^(.+)-([^-]+-[^-]+)\.(?:x86_64|aarch64|noarch|i686)$`)
-	srpmRe      = regexp.MustCompile(`^(.+)-[^-]+-[^-]+\.src\.rpm$`)
+	// names reach rpm's command line, so they must never look like an option
+	nevraRe = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9._+-]*)-([^-]+-[^-]+)\.(?:x86_64|aarch64|noarch|i686)$`)
+	srpmRe  = regexp.MustCompile(`^(.+)-[^-]+-[^-]+\.src\.rpm$`)
 )
 
 const (
@@ -343,7 +344,7 @@ func cvesDnf(ctx context.Context) ([]generated.CvePackage, error) {
 
 	// Installed version + source rpm, so curl and libcurl become one entry.
 	// rpm exits non-zero if any name is not installed; the rest is still valid.
-	args = []string{"-q", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{SOURCERPM}\n"}
+	args = []string{"-q", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{SOURCERPM}\n", "--"}
 	asked := map[string]bool{}
 	for _, r := range rows {
 		if !asked[r.name] {
