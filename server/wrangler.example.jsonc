@@ -1,0 +1,45 @@
+// Copy to wrangler.jsonc (gitignored) and fill in your own values — see README.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shepherd",
+  "account_id": "<your-account-id>", // npx wrangler whoami — pins deploys to this account
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-05",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "routes": [{ "pattern": "shepherd.example.com", "custom_domain": true }],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "shepherd",
+      "database_id": "<your-d1-database-id>" // npx wrangler d1 create shepherd
+    }
+  ],
+
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // API must always hit the Worker, never be shadowed by a static file
+    "run_worker_first": ["/api/*"]
+  },
+
+  "triggers": {
+    "crons": [
+      "* * * * *", // minute tick: enqueue due jobs, offline alerts — docs-shepherd/01-Architecture/Server.md
+      "0 3 * * *" // nightly: downsample, prune, backup export
+    ]
+  },
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+
+  "vars": {
+    "BASE_URL": "https://shepherd.example.com",
+    // AUD tag of your Access application; empty = dashboard stays locked — docs-shepherd/01-Architecture/Security.md
+    "ACCESS_AUD": "",
+    "ACCESS_TEAM_DOMAIN": "your-team.cloudflareaccess.com"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/docker.restart.json",
+  "title": "DockerRestart",
+  "description": "Restart one named container (ad-hoc only, confirmed in UI) — see docs-shepherd/02-Features/Docker-Monitoring.md",
+  "$defs": {
+    "DockerRestartParams": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "container name" }
+      },
+      "required": ["name"]
+    },
+    "DockerRestartResult": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "restarted": { "type": "boolean" }
+      },
+      "required": ["name", "restarted"]
+    }
+  }
+}

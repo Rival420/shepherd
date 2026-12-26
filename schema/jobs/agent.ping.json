@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/agent.ping.json",
+  "title": "AgentPing",
+  "description": "No-op liveness/latency check — see docs-shepherd/02-Features/Job-System.md",
+  "$defs": {
+    "AgentPingParams": {
+      "type": "object",
+      "properties": {}
+    },
+    "AgentPingResult": {
+      "type": "object",
+      "properties": {
+        "pong": { "type": "boolean" }
+      },
+      "required": ["pong"]
+    }
+  }
+}

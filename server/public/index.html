@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shepherd</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐑</text></svg>" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header>
+    <a class="brand" href="#/">🐑 Shepherd</a>
+    <a class="nav-link" href="#/alerts">Alerts<span id="alert-badge" class="badge" hidden></span></a>
+    <div class="spacer"></div>
+    <button id="add-vps" class="btn primary">+ Add VPS</button>
+  </header>
+  <main id="app">
+    <p class="muted">Loading…</p>
+  </main>
+  <dialog id="enroll-dialog">
+    <div id="enroll-body"></div>
+    <div class="dialog-actions">
+      <button class="btn" onclick="document.getElementById('enroll-dialog').close()">Close</button>
+    </div>
+  </dialog>
+  <script src="/app.js"></script>
+</body>
+</html>

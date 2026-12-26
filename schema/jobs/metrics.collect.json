@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/metrics.collect.json",
+  "title": "MetricsCollect",
+  "description": "System metrics sample — see docs-shepherd/02-Features/Monitoring-Metrics.md",
+  "$defs": {
+    "MetricsCollectParams": {
+      "type": "object",
+      "properties": {}
+    },
+    "MetricsCPU": {
+      "type": "object",
+      "properties": {
+        "percent": { "type": "number", "description": "overall CPU %" },
+        "per_core": { "type": "array", "items": { "type": "number" } },
+        "load": { "type": "array", "items": { "type": "number" }, "description": "1/5/15 min load averages" },
+        "steal": { "type": "number", "description": "steal % — matters on VPSes" }
+      },
+      "required": ["percent", "per_core", "load", "steal"]
+    },
+    "MetricsMemory": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer" },
+        "used": { "type": "integer" },
+        "available": { "type": "integer" },
+        "swap_total": { "type": "integer" },
+        "swap_used": { "type": "integer" }
+      },
+      "required": ["total", "used", "available", "swap_total", "swap_used"]
+    },
+    "MetricsDisk": {
+      "type": "object",
+      "properties": {
+        "mount": { "type": "string" },
+        "fs": { "type": "string" },
+        "total": { "type": "integer" },
+        "used": { "type": "integer" },
+        "used_pct": { "type": "number" },
+        "inodes_pct": { "type": "number", "description": "inode usage % — silent killer on small VPSes" }
+      },
+      "required": ["mount", "fs", "total", "used", "used_pct", "inodes_pct"]
+    },
+    "MetricsDiskIO": {
+      "type": "object",
+      "properties": {
+        "read_bps": { "type": "integer", "description": "delta since last sample" },
+        "write_bps": { "type": "integer" }
+      },
+      "required": ["read_bps", "write_bps"]
+    },
+    "MetricsNet": {
+      "type": "object",
+      "properties": {
+        "iface": { "type": "string" },
+        "rx_bps": { "type": "integer", "description": "delta since last sample" },
+        "tx_bps": { "type": "integer" },
+        "rx_bytes": { "type": "integer", "description": "total since boot" },
+        "tx_bytes": { "type": "integer" }
+      },
+      "required": ["iface", "rx_bps", "tx_bps", "rx_bytes", "tx_bytes"]
+    },
+    "TopProc": {
+      "type": "object",
+      "properties": {
+        "pid": { "type": "integer" },
+        "name": { "type": "string" },
+        "pct": { "type": "number" }
+      },
+      "required": ["pid", "name", "pct"]
+    },
+    "MetricsTopProcs": {
+      "type": "object",
+      "properties": {
+        "cpu": { "type": "array", "items": { "$ref": "#/$defs/TopProc" } },
+        "mem": { "type": "array", "items": { "$ref": "#/$defs/TopProc" } }
+      },
+      "required": ["cpu", "mem"]
+    },
+    "MetricsCollectResult": {
+      "type": "object",
+      "properties": {
+        "cpu": { "$ref": "#/$defs/MetricsCPU" },
+        "memory": { "$ref": "#/$defs/MetricsMemory" },
+        "disks": { "type": "array", "items": { "$ref": "#/$defs/MetricsDisk" } },
+        "disk_io": { "$ref": "#/$defs/MetricsDiskIO" },
+        "net": { "type": "array", "items": { "$ref": "#/$defs/MetricsNet" } },
+        "uptime_s": { "type": "integer" },
+        "top_procs": { "$ref": "#/$defs/MetricsTopProcs" }
+      },
+      "required": ["cpu", "memory", "disks", "disk_io", "net", "uptime_s", "top_procs"]
+    }
+  }
+}

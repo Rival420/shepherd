@@ -1,0 +1,39 @@
+# Hardened systemd unit for the Shepherd agent —
+# docs-shepherd/01-Architecture/Security.md / Agent-Installation.md
+[Unit]
+Description=Shepherd monitoring agent
+Documentation=https://shepherd.example.com
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/shepherd-agent --config /etc/shepherd/agent.toml
+Restart=always
+RestartSec=5
+
+User=shepherd
+Group=shepherd
+SupplementaryGroups=docker
+
+# Reference copy of the no-grants variant. install.sh generates the real unit and
+# relaxes the sandbox for --enable-updates / --enable-reboot, because sudo cannot
+# work under NoNewPrivileges (D-020).
+# Sandboxing — the agent only reads /proc, /sys, the Docker socket, and its spool
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/shepherd
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

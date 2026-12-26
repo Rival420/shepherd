@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/updates.apply.json",
+  "title": "UpdatesApply",
+  "description": "Apply OS updates (ad-hoc only, confirmed in UI, lock-file guarded) — see docs-shepherd/02-Features/Update-Management.md",
+  "$defs": {
+    "UpdatesApplyParams": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["all", "security"] }
+      },
+      "required": ["mode"]
+    },
+    "UpdatesApplyResult": {
+      "type": "object",
+      "properties": {
+        "package_manager": { "type": "string", "enum": ["apt", "dnf"] },
+        "mode": { "type": "string", "enum": ["all", "security"] },
+        "upgraded_count": { "type": "integer" },
+        "reboot_required": { "type": "boolean" },
+        "output_tail": { "type": "string", "description": "last ~8KB of package-manager output" }
+      },
+      "required": ["package_manager", "mode", "upgraded_count", "reboot_required", "output_tail"]
+    }
+  }
+}

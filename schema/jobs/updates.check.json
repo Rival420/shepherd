@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/updates.check.json",
+  "title": "UpdatesCheck",
+  "description": "List pending OS package updates — see docs-shepherd/02-Features/Update-Management.md",
+  "$defs": {
+    "UpdatesCheckParams": {
+      "type": "object",
+      "properties": {}
+    },
+    "PendingUpdate": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "current": { "type": "string" },
+        "candidate": { "type": "string" },
+        "security": { "type": "boolean" }
+      },
+      "required": ["name", "current", "candidate", "security"]
+    },
+    "UpdatesCheckResult": {
+      "type": "object",
+      "properties": {
+        "package_manager": { "type": "string", "enum": ["apt", "dnf"] },
+        "updates": { "type": "array", "items": { "$ref": "#/$defs/PendingUpdate" } },
+        "security_count": { "type": "integer" },
+        "total_count": { "type": "integer" },
+        "reboot_required": { "type": "boolean" }
+      },
+      "required": ["package_manager", "updates", "security_count", "total_count", "reboot_required"]
+    }
+  }
+}

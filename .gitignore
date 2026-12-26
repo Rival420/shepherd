@@ -1,0 +1,19 @@
+node_modules/
+.wrangler/
+.dev.vars
+dist/
+*.log
+.DS_Store
+worker-configuration.d.ts
+agent/bin/
+server/public/releases/
+server/public/install.sh
+docs-shepherd/.obsidian/workspace.json
+backups/
+# your own deployment identity — copy server/wrangler.example.jsonc
+server/wrangler.jsonc
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+.claude/settings.local.json

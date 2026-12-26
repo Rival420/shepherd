@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/agent.info.json",
+  "title": "AgentInfoJob",
+  "description": "Re-report OS/kernel/agent version — see docs-shepherd/02-Features/Job-System.md",
+  "$defs": {
+    "AgentInfoParams": {
+      "type": "object",
+      "properties": {}
+    },
+    "AgentInfoResult": {
+      "type": "object",
+      "properties": {
+        "hostname": { "type": "string" },
+        "os": { "type": "string" },
+        "kernel": { "type": "string" },
+        "agent_version": { "type": "string" },
+        "docker": { "type": "boolean" },
+        "pkg": { "type": "string", "enum": ["apt", "dnf", "none"] },
+        "arch": { "type": "string" },
+        "uptime_s": { "type": "integer" }
+      },
+      "required": ["hostname", "os", "kernel", "agent_version", "docker", "pkg", "arch", "uptime_s"]
+    }
+  }
+}

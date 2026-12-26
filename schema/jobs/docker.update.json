@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/docker.update.json",
+  "title": "DockerUpdate",
+  "description": "Pull newest image and recreate the container with identical config, rollback on failure (ad-hoc only; D-016)",
+  "$defs": {
+    "DockerUpdateParams": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" }
+      },
+      "required": ["name"]
+    },
+    "DockerUpdateResult": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "image_ref": { "type": "string" },
+        "old_digest": { "type": "string" },
+        "new_digest": { "type": "string" },
+        "updated": { "type": "boolean" }
+      },
+      "required": ["name", "image_ref", "old_digest", "new_digest", "updated"]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+# Local development only: copy to .dev.vars (gitignored). Never deployed.
+# Skips the Cloudflare Access login so the dashboard works on localhost.
+DEV_DISABLE_ACCESS=true
+# Production values are set with: npx wrangler secret put <NAME>
+SHEPHERD_WEBHOOK_SECRET=
+SHEPHERD_EMAIL_API_KEY=

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/docker.inspect.json",
+  "title": "DockerInspect",
+  "description": "Container + Docker host inspection — see docs-shepherd/02-Features/Docker-Monitoring.md",
+  "$defs": {
+    "DockerInspectParams": {
+      "type": "object",
+      "properties": {}
+    },
+    "DockerSystemDf": {
+      "type": "object",
+      "properties": {
+        "images_b": { "type": "integer" },
+        "containers_b": { "type": "integer" },
+        "volumes_b": { "type": "integer" },
+        "build_cache_b": { "type": "integer" }
+      },
+      "required": ["images_b", "containers_b", "volumes_b", "build_cache_b"]
+    },
+    "DockerContainer": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "full container id" },
+        "name": { "type": "string" },
+        "image": { "type": "string" },
+        "state": { "type": "string", "enum": ["running", "exited", "restarting", "paused", "dead", "created", "removing"] },
+        "health": { "type": "string", "enum": ["healthy", "unhealthy", "starting", "none"] },
+        "restart_count": { "type": "integer" },
+        "started_at": { "type": "string", "description": "RFC3339, empty when never started" },
+        "exit_code": { "type": "integer", "description": "meaningful for exited containers" },
+        "finished_at": { "type": "string", "description": "RFC3339, exited containers" },
+        "cpu_pct": { "type": "number" },
+        "mem_used_b": { "type": "integer" },
+        "mem_limit_b": { "type": "integer", "description": "0 = unlimited" },
+        "ports": { "type": "array", "items": { "type": "string" } },
+        "compose_project": { "type": "string", "description": "com.docker.compose.project label, empty if none" }
+      },
+      "required": ["id", "name", "image", "state", "health", "restart_count", "started_at", "cpu_pct", "mem_used_b", "mem_limit_b", "ports", "compose_project"]
+    },
+    "DockerInspectResult": {
+      "type": "object",
+      "properties": {
+        "docker_version": { "type": "string" },
+        "system_df": { "$ref": "#/$defs/DockerSystemDf" },
+        "containers": { "type": "array", "items": { "$ref": "#/$defs/DockerContainer" } }
+      },
+      "required": ["docker_version", "system_df", "containers"]
+    }
+  }
+}

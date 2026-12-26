@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/docker.checkupdates.json",
+  "title": "DockerCheckupdates",
+  "description": "Compare local image digests against public registries (daily; D-016) — docs-shepherd/05-Roadmap/Milestone-6.md",
+  "$defs": {
+    "DockerCheckupdatesParams": {
+      "type": "object",
+      "properties": {}
+    },
+    "ImageUpdate": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "container name" },
+        "image_ref": { "type": "string" },
+        "local_digest": { "type": "string" },
+        "remote_digest": { "type": "string" },
+        "update_available": { "type": "boolean" }
+      },
+      "required": ["name", "image_ref", "local_digest", "remote_digest", "update_available"]
+    },
+    "DockerCheckupdatesResult": {
+      "type": "object",
+      "properties": {
+        "containers": { "type": "array", "items": { "$ref": "#/$defs/ImageUpdate" } },
+        "skipped": { "type": "integer", "description": "pinned/local/unreachable images" }
+      },
+      "required": ["containers", "skipped"]
+    }
+  }
+}

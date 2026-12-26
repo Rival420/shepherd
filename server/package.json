@@ -1,0 +1,24 @@
+{
+  "name": "shepherd-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "bash ../scripts/build-agents.sh && wrangler deploy",
+    "types": "wrangler types",
+    "codegen": "node ../scripts/codegen.mjs",
+    "codegen:check": "node ../scripts/codegen.mjs && git diff --exit-code ../server/src/generated ../agent/internal/generated",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "migrate:local": "wrangler d1 migrations apply shepherd --local",
+    "migrate:remote": "wrangler d1 migrations apply shepherd --remote",
+    "backup": "mkdir -p ../backups && wrangler d1 export shepherd --remote --output=../backups/shepherd-$(date +%Y%m%d).sql && echo 'backup written to backups/'"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.20.2",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10",
+    "wrangler": "^4.119.0"
+  }
+}

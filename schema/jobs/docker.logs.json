@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/docker.logs.json",
+  "title": "DockerLogs",
+  "description": "Tail a container's logs (ad-hoc; results kept 24h — D-019) — docs-shepherd/05-Roadmap/Milestone-6.md",
+  "$defs": {
+    "DockerLogsParams": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "tail": { "type": "integer", "description": "lines, default 200, max 1000" }
+      },
+      "required": ["name"]
+    },
+    "DockerLogsResult": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "lines": { "type": "string", "description": "log text, head-truncated to 64 KiB" },
+        "truncated": { "type": "boolean" }
+      },
+      "required": ["name", "lines", "truncated"]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/jobs/system.reboot.json",
+  "title": "SystemReboot",
+  "description": "Delayed reboot so the result outruns the shutdown (ad-hoc only, needs --enable-reboot sudoers; D-018)",
+  "$defs": {
+    "SystemRebootParams": {
+      "type": "object",
+      "properties": {}
+    },
+    "SystemRebootResult": {
+      "type": "object",
+      "properties": {
+        "scheduled_in_s": { "type": "integer" }
+      },
+      "required": ["scheduled_in_s"]
+    }
+  }
+}

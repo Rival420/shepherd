@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shepherd.example.com/schema/envelope.json",
+  "title": "Envelope",
+  "description": "Check-in and enrollment envelopes — see docs-shepherd/01-Architecture/Communication-Protocol.md",
+  "$defs": {
+    "AgentInfo": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "string", "description": "agent semver" },
+        "hostname": { "type": "string" },
+        "os": { "type": "string", "description": "e.g. 'ubuntu 24.04'" },
+        "kernel": { "type": "string" },
+        "docker": { "type": "boolean", "description": "docker socket present" },
+        "pkg": { "type": "string", "enum": ["apt", "dnf", "none"], "description": "detected package manager" }
+      },
+      "required": ["version", "hostname", "os", "kernel", "docker", "pkg"]
+    },
+    "JobResult": {
+      "type": "object",
+      "properties": {
+        "job_id": { "type": "string" },
+        "type": { "type": "string" },
+        "status": { "type": "string", "enum": ["ok", "error", "timeout", "unsupported"] },
+        "started_at": { "type": "string", "description": "UTC ISO-8601" },
+        "duration_ms": { "type": "integer" },
+        "error": { "type": "string", "description": "only when status != ok" },
+        "payload": { "type": "object", "description": "job-type-specific, see schema/jobs/" }
+      },
+      "required": ["job_id", "type", "status", "started_at", "duration_ms"]
+    },
+    "JobSpec": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "timeout_s": { "type": "integer" },
+        "report_now": { "type": "boolean" },
+        "params": { "type": "object" }
+      },
+      "required": ["id", "type", "timeout_s", "report_now", "params"]
+    },
+    "CheckinRequest": {
+      "type": "object",
+      "properties": {
+        "agent": { "$ref": "#/$defs/AgentInfo" },
+        "results": { "type": "array", "items": { "$ref": "#/$defs/JobResult" } }
+      },
+      "required": ["agent", "results"]
+    },
+    "CheckinResponse": {
+      "type": "object",
+      "properties": {
+        "jobs": { "type": "array", "items": { "$ref": "#/$defs/JobSpec" } },
+        "poll_interval_s": { "type": "integer" }
+      },
+      "required": ["jobs", "poll_interval_s"]
+    },
+    "EnrollRequest": {
+      "type": "object",
+      "properties": {
+        "enroll_token": { "type": "string" },
+        "hostname": { "type": "string" }
+      },
+      "required": ["enroll_token", "hostname"]
+    },
+    "EnrollResponse": {
+      "type": "object",
+      "properties": {
+        "agent_id": { "type": "string" },
+        "agent_token": { "type": "string" }
+      },
+      "required": ["agent_id", "agent_token"]
+    },
+    "ApiErrorBody": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      },
+      "required": ["code", "message"]
+    },
+    "ApiError": {
+      "type": "object",
+      "properties": {
+        "error": { "$ref": "#/$defs/ApiErrorBody" }
+      },
+      "required": ["error"]
+    }
+  }
+}
