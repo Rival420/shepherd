@@ -293,10 +293,13 @@ async function evaluateAgent(env: Env, agent: { agent_id: string; checked_at: nu
   const notable: NotableCve[] = rows.results.map((r) => ({ ...r, kev: r.kev === 1 }));
   const distinct = (list: NotableCve[]) => new Set(list.map((n) => n.cve)).size;
 
-  // The cap limits new alerts only: dropping a condition that already has an
-  // open alert would report it as resolved.
-  const isOpen = new Set(open.results.map((a) => `${a.rule}|${a.subject}`));
-  const conditions = cveConditions(notable).filter((c, i) => i < MAX_ALERTS_PER_AGENT || isOpen.has(`${c.rule}|${c.subject}`));
+  // Open alerts count towards the cap but are never dropped by it: a missing
+  // condition would report them as resolved.
+  const openKeys = new Set(open.results.map((a) => `${a.rule}|${a.subject}`));
+  const isOpen = (c: Condition) => openKeys.has(`${c.rule}|${c.subject}`);
+  const all = cveConditions(notable);
+  let room = MAX_ALERTS_PER_AGENT - all.filter(isOpen).length;
+  const conditions = all.filter((c) => isOpen(c) || room-- > 0);
 
   const { stmts, notifications } = reconcile(
     env.DB,

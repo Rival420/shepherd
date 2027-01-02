@@ -220,6 +220,7 @@ describe("CVE warnings", () => {
     await runCveTick(env);
     const clearing = await env.DB.prepare("SELECT COUNT(*) AS n FROM alerts WHERE agent_id = ? AND clearing_since IS NOT NULL").bind(creds.agent_id).first();
     expect(clearing.n).toBe(0);
+    expect((await alerts(creds)).length).toBe(50); // and rotating packages can't exceed the cap
   });
 
   it("resolves about 5 minutes after the package was updated", async () => {
